@@ -1,0 +1,84 @@
+#ifndef BIRDCULL_RAW_H
+#define BIRDCULL_RAW_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// The largest embedded preview found by LibRaw::unpack_thumb().
+/// For the Sony ARW samples this is a full-resolution JPEG.
+typedef struct CBRawPreview {
+    uint8_t *data;     ///< owned by this struct, free with cb_free_preview()
+    size_t length;
+    int width;
+    int height;
+    int format;        ///< 1 = JPEG (LibRaw libraw_thumbnail_formats)
+    char error[256];
+} CBRawPreview;
+
+/// Extract the embedded preview from a RAW file. Returns a zeroed struct on failure
+/// with `error` filled in. Safe to call from any thread.
+CBRawPreview cb_extract_preview(const char *path);
+
+/// Free the memory owned by a preview (the struct itself can be stack allocated).
+void cb_free_preview(CBRawPreview *preview);
+
+/// A full RAW-rendered image, always 8-bit RGBA (R, G, B, A in memory order).
+typedef struct CBRawImage {
+    uint8_t *data;     ///< owned by this struct, free with cb_free_image()
+    size_t length;     ///< width * height * 4
+    int width;
+    int height;
+    char error[256];
+} CBRawImage;
+
+/// Demosaic / develop a RAW file with LibRaw.
+///   halfSize: 1 = half dimensions, 0 = full size
+///   quality : LibRaw user_qual (0 = linear, 3 = AHD)
+/// Camera white balance, sRGB, 8-bit output. Safe to call from any thread.
+CBRawImage cb_decode_raw(const char *path, int halfSize, int quality);
+
+/// Free the memory owned by a RAW image.
+void cb_free_image(CBRawImage *image);
+
+/// Bayer sensor plane extracted by LibRaw::unpack only (no CPU demosaic). The pointer
+/// stays valid until cb_free_bayer(); the Swift/Metal renderer uploads it to the GPU
+/// and then frees the handle. Only Bayer sensors are supported; check data != NULL.
+typedef struct CBRawBayer {
+    void *handle;             ///< opaque libraw_data_t*, free with cb_free_bayer()
+    const uint16_t *data;     ///< alias into handle, valid until cb_free_bayer()
+    int rawWidth;
+    int rawHeight;
+    int width;                ///< visible image width (iwidth)
+    int height;               ///< visible image height (iheight)
+    int left;
+    int top;
+    uint32_t filters;
+    float preMul[3];          ///< camera white balance (R,G,B)
+    float rgbCam[9];          ///< camera RGB -> linear sRGB (row-major)
+    float black;
+    float white;
+    int flip;                 ///< LibRaw sizes.flip: 0 none, 3 180°, 5 90° CCW, 6 90° CW
+    char error[256];
+} CBRawBayer;
+
+CBRawBayer cb_unpack_raw(const char *path);
+void cb_free_bayer(CBRawBayer *bayer);
+
+/// 1 if the file has a classic 2×2 Bayer CFA that the Metal pipeline supports;
+/// 0 for X-Trans / Foveon / linear DNG / unsupported files (caller falls back to
+/// the LibRaw CPU or embedded-preview path).
+int cb_raw_supports_gpu(const char *path);
+int cb_raw_flip(const char *path);
+
+/// LibRaw version string, for diagnostics.
+const char *cb_libraw_version(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

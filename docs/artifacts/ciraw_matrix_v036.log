@@ -1,0 +1,12 @@
+mtlDevice rgba8 shared shaderRead+renderTarget: startTask=ERR(2) startTaskPixels=0/175104 renderPixels=0/175104
+mtlDevice rgba8 private shaderRead+renderTarget: startTask=ERR(2)
+mtlDevice bgra8 shared shaderRead+renderTarget: startTask=ERR(2) startTaskPixels=0/175104 renderPixels=0/175104
+mtlDevice bgra8 private shaderRead+renderTarget: startTask=ERR(2)
+mtlDevice rgba16Float shared shaderRead+renderTarget: startTask=ERR(2) startTaskPixels=0/175104 renderPixels=0/175104
+mtlDevice rgba16Float private shaderRead+renderTarget: startTask=ERR(2)
+mtlQueue+sRGB rgba8 shared shaderRead+renderTarget: startTask=ERR(2) startTaskPixels=0/175104 renderPixels=0/175104
+mtlQueue+sRGB rgba8 private shaderRead+renderTarget: startTask=ERR(2)
+mtlQueue+sRGB bgra8 shared shaderRead+renderTarget: startTask=ERR(2) startTaskPixels=0/175104 renderPixels=0/175104
+mtlQueue+sRGB bgra8 private shaderRead+renderTarget: startTask=ERR(2)
+mtlQueue+sRGB rgba16Float shared shaderRead+renderTarget: startTask=ERR(2) startTaskPixels=0/175104 renderPixels=0/175104
+mtlQueue+sRGB rgba16Float private shaderRead+renderTarget: startTask=ERR(2)

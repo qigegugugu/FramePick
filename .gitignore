@@ -1,0 +1,40 @@
+# Build outputs / local app bundles
+.build/
+build/
+dist/
+*.xcuserstate
+xcuserdata/
+.DS_Store
+
+# Local backups and maintainer-only history artifacts
+_backup/
+
+# Local test fixtures / photos / caches / exported logs
+Fixtures/
+fixtures/
+*.dng
+*.DNG
+*.ARW
+*.arw
+*.RAF
+*.raf
+*.NEF
+*.nef
+*.CR3
+*.cr3
+*.ORF
+*.orf
+*.RW2
+*.rw2
+*.xmp
+*.XMP
+*.log
+!docs/artifacts/*.log
+
+# Never commit user configuration or caches
+config.json
+framepick-cache/
+.framepick-cache/
+
+# Maintainer benchmark artifacts (may reference local photo paths)
+bench/

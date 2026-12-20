@@ -1,0 +1,482 @@
+import XCTest
+@testable import FramePick
+
+final class FramePickTests: XCTestCase {
+    private func tempDir(_ name: String = "framepick-tests") throws -> URL {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(name)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    private func touch(_ url: URL, _ text: String = "x") throws {
+        try text.data(using: .utf8)!.write(to: url)
+    }
+
+    // MARK: - XMP
+
+    func testXMLLegacyRatingElementAndAttribute() {
+        XCTAssertEqual(RatingStore.parseMetadata(from: "<x:xmpmeta><rdf:RDF><rdf:Description><xmp:Rating>5</xmp:Rating></rdf:Description></rdf:RDF></x:xmpmeta>").rating, 5)
+        XCTAssertEqual(RatingStore.parseMetadata(from: "<rdf:Description xmp:Rating=\"3\"/>").rating, 3)
+        XCTAssertEqual(RatingStore.parseRating(from: "<xmp:Rating>4</xmp:Rating>"), 4)
+        XCTAssertNil(RatingStore.parseRating(from: "<xmp:Rating>0</xmp:Rating>"))
+        XCTAssertEqual(RatingStore.parseMetadata(from: "<rdf:Description><xmp:Rating>2</xmp:Rating><xmpDM:pick>-1</xmpDM:pick><xmp:Label>Blue</xmp:Label></rdf:Description>"),
+                       PhotoMarks(rating: 2, flag: .reject, color: .blue))
+    }
+
+    func testXMPWriteRoundtripPreservesUnknownFields() throws {
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("DSC00001.ARW")
+        try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let existing = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <x:xmpmeta xmlns:x="adobe:ns:meta/">
+          <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+            <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="1">
+              <crs:Exposure2012>+0.35</crs:Exposure2012>
+              <xmp:CreatorTool>Adobe Lightroom Classic</xmp:CreatorTool>
+            </rdf:Description>
+          </rdf:RDF>
+        </x:xmpmeta>
+        """
+        try existing.write(to: sidecar, atomically: true, encoding: .utf8)
+        let marks = PhotoMarks(rating: 4, flag: .pick, color: .red)
+        XCTAssertNoThrow(try RatingStore.write(metadata: marks, for: raw).get())
+        let updated = try String(contentsOf: sidecar, encoding: .utf8)
+        XCTAssertTrue(updated.contains("<crs:Exposure2012>+0.35</crs:Exposure2012>"))
+        XCTAssertTrue(updated.contains("Adobe Lightroom Classic"))
+        XCTAssertTrue(updated.contains("xmlns:xmpDM="))
+        XCTAssertEqual(RatingStore.readMetadata(for: [raw])[raw.path], marks)
+        // Rating-only write must preserve flag and colour.
+        XCTAssertNoThrow(try RatingStore.write(rating: 2, for: raw).get())
+        XCTAssertEqual(RatingStore.readMetadata(for: [raw])[raw.path], PhotoMarks(rating: 2, flag: .pick, color: .red))
+    }
+
+    func testXMPWriteIntoExistingDocumentWithoutRatingAndClearFields() throws {
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("DSC00002.ARW")
+        try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let existing = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\"><xmp:CreatorTool>Capture One</xmp:CreatorTool></rdf:Description></rdf:RDF></x:xmpmeta>"
+        try existing.write(to: sidecar, atomically: true, encoding: .utf8)
+        XCTAssertNoThrow(try RatingStore.write(metadata: PhotoMarks(rating: 3, flag: .reject, color: .green), for: raw).get())
+        XCTAssertEqual(RatingStore.parseMetadata(from: try String(contentsOf: sidecar, encoding: .utf8)), PhotoMarks(rating: 3, flag: .reject, color: .green))
+        XCTAssertNoThrow(try RatingStore.write(metadata: PhotoMarks(rating: 0), for: raw).get())
+        let cleared = try String(contentsOf: sidecar, encoding: .utf8)
+        XCTAssertEqual(RatingStore.parseMetadata(from: cleared), PhotoMarks())
+        XCTAssertTrue(cleared.contains("Capture One"))
+    }
+
+    func testXMPWriteIntoSelfClosingDescription() throws {
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("DSC00003.ARW")
+        try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let existing = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\"/></rdf:RDF></x:xmpmeta>"
+        try existing.write(to: sidecar, atomically: true, encoding: .utf8)
+        XCTAssertNoThrow(try RatingStore.write(metadata: PhotoMarks(rating: 5, flag: .pick, color: .purple), for: raw).get())
+        XCTAssertEqual(RatingStore.parseMetadata(from: try String(contentsOf: sidecar, encoding: .utf8)),
+                       PhotoMarks(rating: 5, flag: .pick, color: .purple))
+    }
+
+    // MARK: - Focus transform
+
+    func testFocusTransformRotations() {
+        let raw = FocusService.RawFocus(u: 0.25, v: 0.4, w: 0.1, h: 0.2, mode: "AF", areaMode: "Single")
+        let identity = FocusService.transform(raw, flip: 0)
+        XCTAssertEqual(identity?.centerX ?? 0, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(identity?.centerY ?? 0, 0.4, accuracy: 0.0001)
+        let ccw = FocusService.transform(raw, flip: 5) // 90° CCW: u'=v, v'=1-u, swap w/h
+        XCTAssertEqual(ccw?.centerX ?? 0, 0.4, accuracy: 0.0001)
+        XCTAssertEqual(ccw?.centerY ?? 0, 0.75, accuracy: 0.0001)
+        XCTAssertEqual(ccw?.width ?? 0, 0.2, accuracy: 0.0001)
+        XCTAssertEqual(ccw?.height ?? 0, 0.1, accuracy: 0.0001)
+        let cw = FocusService.transform(raw, flip: 6) // 90° CW: u'=1-v, v'=u
+        XCTAssertEqual(cw?.centerX ?? 0, 0.6, accuracy: 0.0001)
+        XCTAssertEqual(cw?.centerY ?? 0, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(cw?.width ?? 0, 0.2, accuracy: 0.0001)
+        let upsideDown = FocusService.transform(raw, flip: 3)
+        XCTAssertEqual(upsideDown?.centerX ?? 0, 0.75, accuracy: 0.0001)
+        XCTAssertEqual(upsideDown?.centerY ?? 0, 0.6, accuracy: 0.0001)
+        XCTAssertNil(FocusService.transform(nil, flip: 5))
+        XCTAssertNil(FocusService.transform(FocusService.RawFocus(u: 1.5, v: 0.5, w: 0.1, h: 0.1, mode: "", areaMode: ""), flip: 0))
+    }
+
+    // MARK: - Selection rules
+
+    func testSelectionRulesCombinedFilters() {
+        let urls = (1...4).map { URL(fileURLWithPath: "/tmp/P\($0).ARW") }
+        let ratings = [urls[0].path: 5, urls[1].path: 3, urls[2].path: 4]
+        let flags: [String: PhotoFlag] = [urls[0].path: .pick, urls[1].path: .reject, urls[2].path: .pick]
+        let colors: [String: ColorLabel] = [urls[0].path: .red, urls[2].path: .green]
+        XCTAssertEqual(SelectionRules.apply(files: urls, ratings: ratings, flags: flags, colors: colors, minRating: 4, flagFilter: .all, colorFilter: .all), [urls[0], urls[2]])
+        XCTAssertEqual(SelectionRules.apply(files: urls, ratings: ratings, flags: flags, colors: colors, minRating: 0, flagFilter: .pick, colorFilter: .all), [urls[0], urls[2]])
+        XCTAssertEqual(SelectionRules.apply(files: urls, ratings: ratings, flags: flags, colors: colors, minRating: 0, flagFilter: .pick, colorFilter: .label(.green)), [urls[2]])
+        XCTAssertEqual(SelectionRules.apply(files: urls, ratings: ratings, flags: flags, colors: colors, minRating: 0, flagFilter: .unflagged, colorFilter: .none), [urls[3]])
+        XCTAssertEqual(SelectionRules.summary(minRating: 4, flagFilter: .pick, colorFilter: .label(.green)), "≥4★ · 仅保留 · 绿色")
+        XCTAssertEqual(SelectionRules.summary(minRating: 0, flagFilter: .all, colorFilter: .all), "全部")
+    }
+
+    // MARK: - Compare layout
+
+    func testCompareLayoutAndAutoCount() {
+        XCTAssertEqual(CompareLayout.columns(for: 1), 1)
+        XCTAssertEqual(CompareLayout.columns(for: 2), 2)
+        XCTAssertEqual(CompareLayout.columns(for: 4), 2)
+        XCTAssertEqual(CompareLayout.columns(for: 5), 3)
+        let g9 = CompareLayout.grid(count: 9, width: 1000, height: 800)
+        XCTAssertEqual(g9.columns, 3); XCTAssertEqual(g9.rows, 3)
+        XCTAssertEqual(CompareLayout.grid(count: 6, width: 1000, height: 800).rows, 2)
+        let files = (1...10).map { URL(fileURLWithPath: "/tmp/P\($0).ARW") }
+        XCTAssertEqual(CompareLayout.displayURLs(selected: [], files: files, anchorIndex: 2).count, 6)
+        XCTAssertEqual(CompareLayout.displayURLs(selected: [], files: files, anchorIndex: 8).count, 2)
+        let selected = Array(files.prefix(10))
+        XCTAssertEqual(CompareLayout.displayURLs(selected: Array(files.prefix(9)), files: files, anchorIndex: 0).count, 9)
+        XCTAssertEqual(CompareLayout.displayURLs(selected: selected.prefix(10).map { $0 }, files: files, anchorIndex: 0).count, 9)
+    }
+
+    // MARK: - Burst grouping
+
+    func testBurstGrouperUsesModificationTimeGaps() throws {
+        let dir = try tempDir()
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+        var urls: [URL] = []
+        for i in 0..<5 {
+            let u = dir.appendingPathComponent("DSC0000\(i).ARW")
+            try touch(u)
+            let date = base.addingTimeInterval(i < 3 ? Double(i) * 0.4 : 20.0 + Double(i) * 0.5)
+            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: u.path)
+            urls.append(u)
+        }
+        let groups = BurstGrouper.groups(urls: urls, maxGap: 1.5, maxSize: 9)
+        XCTAssertEqual(groups.map(\.count), [3, 2])
+        XCTAssertEqual(BurstGrouper.group(containing: urls[1], in: urls, maxGap: 1.5)?.urls, Array(urls.prefix(3)))
+    }
+
+    // MARK: - Folder scanner
+
+    func testFolderScannerSortsAndFiltersSupportedImages() throws {
+        let dir = try tempDir()
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("SubB"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("SubA"), withIntermediateDirectories: true)
+        try touch(dir.appendingPathComponent("b.ARW")); try touch(dir.appendingPathComponent("a.ORF"))
+        try touch(dir.appendingPathComponent("note.txt")); try touch(dir.appendingPathComponent("._hidden.ARW"))
+        let scan = FolderScanner.scan(dir)
+        XCTAssertEqual(scan.files.map(\.lastPathComponent), ["a.ORF", "b.ARW"])
+        XCTAssertEqual(scan.folders.map(\.lastPathComponent), ["SubA", "SubB"])
+    }
+
+    // MARK: - FileOps / transfer / rename conflict / Undo
+
+    func testTransferCollisionNamingSidecarsAndUndo() throws {
+        let dir = try tempDir()
+        let src = dir.appendingPathComponent("src", isDirectory: true)
+        let dst = dir.appendingPathComponent("dst", isDirectory: true)
+        try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dst, withIntermediateDirectories: true)
+        let a = src.appendingPathComponent("A.ARW"); let b = src.appendingPathComponent("B.ARW")
+        try touch(a); try touch(b); try touch(RatingStore.xmpURL(for: a), "<xmp:Rating>4</xmp:Rating>")
+        try touch(dst.appendingPathComponent("A.ARW"), "existing")
+        let out = FileOps.performTransfer([a, b], to: dst, move: false)
+        XCTAssertEqual(out.failed, 0); XCTAssertFalse(out.cancelled)
+        XCTAssertEqual(out.pairs.count, 3) // A-1.ARW + its XMP + B.ARW
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dst.appendingPathComponent("A-1.ARW").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dst.appendingPathComponent("A-1.xmp").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dst.appendingPathComponent("B.ARW").path))
+        XCTAssertEqual(try String(contentsOf: dst.appendingPathComponent("A.ARW")), "existing")
+        // Move + Undo restores sources and removes placed files.
+        try FileManager.default.removeItem(at: dst.appendingPathComponent("B.ARW"))
+        let moved = FileOps.performTransfer([b], to: dst, move: true)
+        XCTAssertEqual(moved.pairs.count, 1)
+        let record = FileUndoRecord(kind: .move(moved.pairs), label: "移动")
+        XCTAssertTrue(record.canUndo)
+        let undo = FileOps.undo(record)
+        XCTAssertEqual(undo.restored, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: b.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dst.appendingPathComponent("B.ARW").path))
+    }
+
+    func testRenameConflictAndXMPRename() throws {
+        let dir = try tempDir()
+        let a = dir.appendingPathComponent("A.ARW"); let b = dir.appendingPathComponent("B.ARW")
+        try touch(a); try touch(b); try touch(RatingStore.xmpURL(for: a), "<xmp:Rating>5</xmp:Rating>")
+        guard case .failure(let conflict) = FileOps.renameItem(a, to: "B.ARW") else { return XCTFail("expected conflict") }
+        XCTAssertEqual(conflict, .alreadyExists("B.ARW"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: a.path))
+        guard case .success(let outcome) = FileOps.renameItem(a, to: "C.ARW") else { return XCTFail("rename failed") }
+        XCTAssertEqual(outcome.placed.lastPathComponent, "C.ARW")
+        XCTAssertEqual(outcome.pairs.count, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dir.appendingPathComponent("C.xmp").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: RatingStore.xmpURL(for: a).path))
+        XCTAssertEqual(RatingStore.parseMetadata(from: try String(contentsOf: RatingStore.xmpURL(for: outcome.placed))).rating, 5)
+        // Undo rename restores both files.
+        let undo = FileOps.undo(FileUndoRecord(kind: .rename(outcome.pairs, isDirectory: false, original: a, placed: outcome.placed), label: "重命名"))
+        XCTAssertEqual(undo.restored, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: a.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: RatingStore.xmpURL(for: a).path))
+    }
+
+    func testCreateFolderConflictAndTrashUndo() throws {
+        let dir = try tempDir()
+        guard case .failure = FileOps.createFolder(named: "bad/name", in: dir) else { return XCTFail("invalid name accepted") }
+        guard case .success(let folder) = FileOps.createFolder(named: "Sub", in: dir) else { return XCTFail("create failed") }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: folder.path))
+        guard case .failure(.alreadyExists) = FileOps.createFolder(named: "Sub", in: dir) else { return XCTFail("duplicate accepted") }
+        let file = dir.appendingPathComponent("T.ARW"); try touch(file); try touch(RatingStore.xmpURL(for: file))
+        let out = FileOps.trashItems([file])
+        XCTAssertEqual(out.removed.count, 1); XCTAssertEqual(out.failed, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        if out.pairs.contains(where: { $0.trashed != nil }) {
+            let undo = FileOps.undo(FileUndoRecord(kind: .trash(out.pairs), label: "废纸篓"))
+            XCTAssertGreaterThanOrEqual(undo.restored, 1)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        }
+    }
+    // MARK: - v0.36 XMP write coordinator
+
+    func testXMPCoordinatorCoalescesRapidWritesAndPreservesUnknownFields() async throws {
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("DSC00010.ARW")
+        try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let existing = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"1\"><crs:Exposure2012>+0.35</crs:Exposure2012></rdf:Description></rdf:RDF></x:xmpmeta>"
+        try existing.write(to: sidecar, atomically: true, encoding: .utf8)
+        let coord = XMPWriteCoordinator()
+        await coord.enqueue(url: raw, marks: PhotoMarks(rating: 1, flag: .pick, color: .red), debounceNanoseconds: 5_000_000_000)
+        await coord.enqueue(url: raw, marks: PhotoMarks(rating: 2, flag: nil, color: .blue), debounceNanoseconds: 5_000_000_000)
+        await coord.enqueue(url: raw, marks: PhotoMarks(rating: 3, flag: .reject, color: .green), debounceNanoseconds: 5_000_000_000)
+        let pending = await coord.pendingCount()
+        XCTAssertEqual(pending, 1)
+        let flushed = await coord.flush()
+        XCTAssertEqual(flushed.written, 1)
+        XCTAssertEqual(flushed.failed, 0)
+        let writes = await coord.writeCount
+        XCTAssertEqual(writes, 1) // three rapid changes coalesced into one disk write
+        let text = try String(contentsOf: sidecar, encoding: .utf8)
+        XCTAssertTrue(text.contains("<crs:Exposure2012>+0.35</crs:Exposure2012>"))
+        XCTAssertEqual(RatingStore.parseMetadata(from: text), PhotoMarks(rating: 3, flag: .reject, color: .green))
+    }
+
+    func testXMPWriteFailureDoesNotCorruptExistingFile() async throws {
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("DSC00011.ARW")
+        try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let broken = "<not-an-xmp-document>keep-me-intact</not-an-xmp-document>"
+        try broken.write(to: sidecar, atomically: true, encoding: .utf8)
+        let result = RatingStore.write(metadata: PhotoMarks(rating: 5, flag: .pick), for: raw)
+        if case .success = result { XCTFail("write into unsupported XML should fail explicitly") }
+        XCTAssertEqual(try String(contentsOf: sidecar, encoding: .utf8), broken)
+        let coord = XMPWriteCoordinator()
+        await coord.enqueue(url: raw, marks: PhotoMarks(rating: 4), debounceNanoseconds: 5_000_000_000)
+        let flushed = await coord.flush()
+        XCTAssertEqual(flushed.failed, 1)
+        let errors = await coord.lastErrors
+        XCTAssertNotNil(errors[raw.path])
+        XCTAssertEqual(try String(contentsOf: sidecar, encoding: .utf8), broken)
+    }
+
+    // MARK: - v0.36 Focus grid / Fuji face geometry
+
+    func testNikonAFPointsUsedGridGeometry() {
+        let center = FocusService.nikonGridGeometry(points: "E5", model: "NIKON Z 6_2")
+        XCTAssertEqual(center?.u ?? 0, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(center?.v ?? 0, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(center?.w ?? 0, 1.0 / 9.0, accuracy: 0.0001)
+        XCTAssertEqual(center?.h ?? 0, 1.0 / 9.0, accuracy: 0.0001)
+        let topLeft = FocusService.nikonGridGeometry(points: "A1", model: "NIKON Z 6_2")
+        XCTAssertEqual(topLeft?.u ?? 0, 0.5 / 9.0, accuracy: 0.0001)
+        XCTAssertEqual(topLeft?.v ?? 0, 0.5 / 9.0, accuracy: 0.0001)
+        let z8 = FocusService.nikonGridGeometry(points: "H14", model: "NIKON Z 8")
+        XCTAssertEqual(z8?.u ?? 0, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(z8?.v ?? 0, 0.5, accuracy: 0.0001)
+        let zf = FocusService.nikonGridGeometry(points: "G12", model: "NIKON Z f")
+        XCTAssertEqual(zf?.u ?? 0, 0.5, accuracy: 0.0001)
+        let multi = FocusService.nikonGridGeometry(points: "D4,F6", model: "NIKON Z 6_2")
+        XCTAssertEqual(multi?.u ?? 0, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(multi?.v ?? 0, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(multi?.w ?? 0, 3.0 / 9.0, accuracy: 0.0001)
+        XCTAssertNil(FocusService.nikonGridGeometry(points: "E5", model: "UNKNOWN"))
+        XCTAssertNil(FocusService.nikonGridGeometry(points: "(none)", model: "NIKON Z 6_2"))
+        // Grid points still go through flip rotation (portrait 90° CCW).
+        let raw = FocusService.RawFocus(u: topLeft!.u, v: topLeft!.v, w: topLeft!.w, h: topLeft!.h, mode: "", areaMode: "")
+        let rotated = FocusService.transform(raw, flip: 5)
+        XCTAssertEqual(rotated?.centerX ?? 0, topLeft!.v, accuracy: 0.0001)
+        XCTAssertEqual(rotated?.centerY ?? 0, 1 - topLeft!.u, accuracy: 0.0001)
+        XCTAssertEqual(rotated?.width ?? 0, topLeft!.h, accuracy: 0.0001)
+    }
+
+    func testFujiFaceBoxPicksSmallestContainingRectangle() {
+        let rects: [Double] = [
+            100, 100, 300, 300,      // face 200×200
+            150, 140, 200, 190       // eye 50×50, contains (175,170)
+        ]
+        let g = FocusService.fujiGeometry(px: 175, py: 170, width: 400, height: 300, rects: rects)
+        XCTAssertEqual(g?.u ?? 0, 175.0 / 400.0, accuracy: 0.0001) // centre stays FocusPixel
+        XCTAssertEqual(g?.v ?? 0, 170.0 / 300.0, accuracy: 0.0001)
+        XCTAssertEqual(g?.w ?? 0, 50.0 / 400.0, accuracy: 0.0001)
+        XCTAssertEqual(g?.h ?? 0, 50.0 / 300.0, accuracy: 0.0001)
+        XCTAssertNil(FocusService.fujiGeometry(px: 20, py: 20, width: 400, height: 300, rects: rects))
+        XCTAssertNil(FocusService.fujiGeometry(px: 175, py: 170, width: 400, height: 300, rects: []))
+    }
+
+    // MARK: - v0.36 portable config / cache resolution
+
+    func testConfigNormalizationDecodeValidationAndCacheRoots() throws {
+        var c = AppConfig()
+        c.defaultRatingFilter = 9
+        c.defaultFlagFilter = "pick"
+        c.defaultColorFilter = "Red"
+        c.windowWidth = 100
+        c.windowHeight = 99999
+        c.cacheMode = .global
+        c.cacheDirectory = "/tmp/framepick-cache-test"
+        let n = c.normalized()
+        XCTAssertEqual(n.defaultRatingFilter, 5)
+        XCTAssertEqual(n.defaultSelectionFilter.flag, .pick)
+        XCTAssertEqual(n.defaultSelectionFilter.color, .label(.red))
+        XCTAssertEqual(n.windowWidth, 720)
+        XCTAssertEqual(n.windowHeight, 4000)
+        let data = try JSONEncoder().encode(c)
+        let decoded = try AppConfigStore.decodeForImport(data)
+        XCTAssertEqual(decoded, n)
+        var bad = c; bad.schemaVersion = 99
+        let badData = try JSONEncoder().encode(bad)
+        XCTAssertThrowsError(try AppConfigStore.decodeForImport(badData))
+        XCTAssertThrowsError(try AppConfigStore.decodeForImport(Data("not-json".utf8)))
+        let folder = try tempDir()
+        XCTAssertNil(CacheLocation.resolveRoot(config: AppConfig(), projectFolder: folder))
+        XCTAssertEqual(CacheLocation.resolveRoot(config: n, projectFolder: folder)?.path, "/tmp/framepick-cache-test")
+        var p = AppConfig(); p.cacheMode = .project
+        XCTAssertEqual(CacheLocation.resolveRoot(config: p, projectFolder: folder)?.lastPathComponent, ".framepick-cache")
+        XCTAssertNil(CacheLocation.resolveRoot(config: p, projectFolder: nil))
+        // Restore memory-only after checking (never leave a global cache configured in tests).
+        CacheLocation.shared.configure(config: AppConfig(), projectFolder: nil)
+    }
+
+    func testXMPFlushCountsOnlyCurrentFailureAndRecovers() async throws {
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("DSC00012.ARW")
+        try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        try "<broken>keep</broken>".write(to: sidecar, atomically: true, encoding: .utf8)
+        let coord = XMPWriteCoordinator()
+        await coord.enqueue(url: raw, marks: PhotoMarks(rating: 3), debounceNanoseconds: 5_000_000_000)
+        let first = await coord.flush()
+        XCTAssertEqual(first.written, 0); XCTAssertEqual(first.failed, 1)
+        // Repair the sidecar, then a later successful flush must not be counted as failed
+        // just because lastErrors has historical data for the same path.
+        try "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\"/></rdf:RDF></x:xmpmeta>".write(to: sidecar, atomically: true, encoding: .utf8)
+        await coord.enqueue(url: raw, marks: PhotoMarks(rating: 4, flag: .pick), debounceNanoseconds: 5_000_000_000)
+        let second = await coord.flush()
+        XCTAssertEqual(second.written, 1); XCTAssertEqual(second.failed, 0)
+        let errors = await coord.lastErrors
+        XCTAssertNil(errors[raw.path])
+        XCTAssertEqual(RatingStore.parseMetadata(from: try String(contentsOf: sidecar, encoding: .utf8)),
+                       PhotoMarks(rating: 4, flag: .pick))
+    }
+
+    @MainActor
+    func testMarksStoreOwnershipLoadedRenameRemove() {
+        let store = MarksStore()
+        let a = "/tmp/A.ARW", b = "/tmp/B.ARW"
+        store.applyLoaded([a: PhotoMarks(rating: 4, flag: .pick, color: .red)])
+        XCTAssertEqual(store.marks(for: a), PhotoMarks(rating: 4, flag: .pick, color: .red))
+        XCTAssertTrue(store.knownSidecars.contains(a))
+        store.ratings[a] = 2 // an in-memory change wins over a later readback fill
+        store.applyLoaded([a: PhotoMarks(rating: 5, flag: .reject, color: .blue), b: PhotoMarks(rating: 1)])
+        XCTAssertEqual(store.ratings[a], 2)
+        XCTAssertEqual(store.flags[a], .pick) // already present, not overwritten
+        XCTAssertEqual(store.colors[a], .red)
+        XCTAssertEqual(store.marks(for: b), PhotoMarks(rating: 1))
+        store.renamePath(from: a, to: "/tmp/C.ARW")
+        XCTAssertEqual(store.marks(for: "/tmp/C.ARW"), PhotoMarks(rating: 2, flag: .pick, color: .red))
+        XCTAssertNil(store.ratings[a])
+        store.remove(paths: ["/tmp/C.ARW", b])
+        XCTAssertEqual(store.ratings, [:]); XCTAssertTrue(store.flags.isEmpty); XCTAssertTrue(store.colors.isEmpty)
+        store.reset(); XCTAssertTrue(store.knownSidecars.isEmpty)
+    }
+
+    func testApproxFocusConfigDefaultsAndLegacyDecode() throws {
+        let d = AppConfig()
+        XCTAssertTrue(d.showApproxFocusGrid)
+        XCTAssertFalse(d.firstApproxFocusNoticeShown)
+        // v0.37 config JSON without the new keys must still decode with defaults.
+        let legacy = "{\"schemaVersion\":1,\"defaultRatingFilter\":3,\"defaultFlagFilter\":\"pick\",\"cacheMode\":\"memoryOnly\",\"exifToolStrategy\":\"bundledFirst\",\"windowWidth\":1280,\"windowHeight\":800}"
+        let decodedLegacy = try AppConfigStore.decodeForImport(Data(legacy.utf8))
+        XCTAssertEqual(decodedLegacy.defaultSelectionFilter.rating, 3)
+        XCTAssertTrue(decodedLegacy.showApproxFocusGrid)
+        XCTAssertFalse(decodedLegacy.firstApproxFocusNoticeShown)
+        var off = d
+        off.showApproxFocusGrid = false
+        off.firstApproxFocusNoticeShown = true
+        let round = try AppConfigStore.decodeForImport(JSONEncoder().encode(off))
+        XCTAssertFalse(round.showApproxFocusGrid)
+        XCTAssertTrue(round.firstApproxFocusNoticeShown)
+        XCTAssertFalse(round.normalized().showApproxFocusGrid)
+    }
+
+    @MainActor
+    func testTransferCoordinatorOwnsProgressAndUndoRecord() async throws {
+        let dir = try tempDir()
+        let original = dir.appendingPathComponent("A.ARW")
+        let placed = dir.appendingPathComponent("A-moved.ARW")
+        try touch(original)
+        try FileManager.default.moveItem(at: original, to: placed)
+        let coord = TransferCoordinator()
+        XCTAssertNil(coord.transferProgress)
+        XCTAssertFalse(coord.canUndoFileOp)
+        XCTAssertFalse(coord.isTransferActive)
+        let record = FileUndoRecord(kind: .move([FileOpPair(original: original, placed: placed)]), label: "移动")
+        coord.undoRecord = record
+        XCTAssertTrue(coord.canUndoFileOp)
+        let undo = await coord.performUndo()
+        XCTAssertEqual(undo?.result.restored, 1)
+        XCTAssertNil(coord.undoRecord)
+        XCTAssertFalse(coord.canUndoFileOp)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: placed.path))
+        let none = await coord.performUndo()
+        XCTAssertNil(none)
+    }
+
+    @MainActor
+    func testXMPCoordinatorScanConfirmReadBackWriteAndFailureCounts() async throws {
+        let dir = try tempDir()
+        let a = dir.appendingPathComponent("A.ARW"), b = dir.appendingPathComponent("B.ARW")
+        try touch(a); try touch(b)
+        let store = MarksStore()
+        let coord = XMPCoordinator(marksStore: store)
+        _ = RatingStore.write(metadata: PhotoMarks(rating: 4, flag: .pick, color: .red), for: a)
+        let scan = await coord.scanConflicts(for: [a])
+        XCTAssertEqual(scan.existing, 1); XCTAssertEqual(scan.conflicts.count, 1)
+        await coord.rescan(files: [a])
+        XCTAssertEqual(coord.existingCount, 1); XCTAssertEqual(coord.conflicts.count, 1)
+        await coord.requestAction(.readBack)
+        XCTAssertEqual(coord.pendingAction, .readBack) // conflicts require explicit confirmation
+        await coord.perform(.readBack)
+        XCTAssertEqual(store.marks(for: a), PhotoMarks(rating: 4, flag: .pick, color: .red))
+        XCTAssertEqual(coord.conflicts.count, 0)
+        XCTAssertEqual(coord.pendingAction, nil)
+        // App-wins direction: change memory, write sidecar, conflict clears.
+        store.ratings[a.path] = 2; store.flags[a.path] = .reject; store.colors[a.path] = .blue
+        await coord.requestAction(.writeMemory) // no conflicts → immediate write
+        XCTAssertEqual(RatingStore.parseMetadata(from: try String(contentsOf: RatingStore.xmpURL(for: a), encoding: .utf8)),
+                       PhotoMarks(rating: 2, flag: .reject, color: .blue))
+        XCTAssertTrue(coord.lastResult.contains("已写入 1 个 sidecar"))
+        // Broken sidecar: write fails, counts are reported and scan does not claim a conflict.
+        try "<not-an-xmp-document>keep-me-intact</not-an-xmp-document>".write(to: RatingStore.xmpURL(for: b), atomically: true, encoding: .utf8)
+        store.ratings[b.path] = 3
+        await coord.rescan(files: [b])
+        XCTAssertEqual(coord.existingCount, 1)
+        XCTAssertEqual(coord.conflicts.count, 1)
+        await coord.requestAction(.writeMemory)
+        XCTAssertEqual(coord.pendingAction, .writeMemory)
+        await coord.perform(.writeMemory)
+        XCTAssertTrue(coord.lastResult.contains("失败 1 个"), "unexpected: \(coord.lastResult)")
+        XCTAssertEqual(try String(contentsOf: RatingStore.xmpURL(for: b), encoding: .utf8), "<not-an-xmp-document>keep-me-intact</not-an-xmp-document>")
+    }
+
+}

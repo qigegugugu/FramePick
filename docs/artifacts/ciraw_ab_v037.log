@@ -1,0 +1,10 @@
+== DSCF0119.RAF ==
+baseline native=7728x5152 out=7728x5152 setup=238ms render=888ms total=1126ms checksum=1696470
+draft native=7728x5152 out=7728x5152 setup=33ms render=702ms total=735ms checksum=1696470
+scale native=7728x5152 out=2048x1366 setup=42ms render=270ms total=312ms checksum=1697646
+draft+scale native=7728x5152 out=2048x1366 setup=31ms render=247ms total=278ms checksum=1697646
+== DSC08640-Pano.dng ==
+baseline native=13493x4143 out=13493x4143 setup=35ms render=4471ms total=4506ms checksum=682140
+draft native=13493x4143 out=13493x4143 setup=27ms render=4400ms total=4427ms checksum=682140
+scale native=13493x4143 out=2048x629 setup=28ms render=4424ms total=4452ms checksum=682435
+draft+scale native=13493x4143 out=2048x629 setup=33ms render=4377ms total=4410ms checksum=681228

@@ -1,0 +1,4 @@
+#include <libraw/libraw.h>
+#include <stdio.h>
+#include <time.h>
+int main(int argc,char**argv){for(int a=1;a<argc;a++){for(int half=0;half<=1;half++){struct timespec t0,t1;clock_gettime(CLOCK_MONOTONIC,&t0);libraw_data_t*r=libraw_init(0);r->params.half_size=half;r->params.user_qual=0;r->params.output_color=1;r->params.use_camera_wb=1;r->params.no_auto_bright=1;int rc=libraw_open_file(r,argv[a]);if(rc==0)rc=libraw_unpack(r);if(rc==0)rc=libraw_dcraw_process(r);libraw_processed_image_t*im=rc==0?libraw_dcraw_make_mem_image(r,&rc):NULL;clock_gettime(CLOCK_MONOTONIC,&t1);double ms=(t1.tv_sec-t0.tv_sec)*1000.0+(t1.tv_nsec-t0.tv_nsec)/1e6;if(im){printf("%s half=%d ok %ux%u %dbpp %.0fms\n",argv[a],half,im->width,im->height,im->bits,ms);libraw_dcraw_clear_mem(im);}else{printf("%s half=%d fail rc=%d %s %.0fms\n",argv[a],half,rc,libraw_strerror(rc),ms);}libraw_close(r);}}return 0;}
