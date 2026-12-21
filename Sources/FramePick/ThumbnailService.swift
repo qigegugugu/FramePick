@@ -12,7 +12,9 @@ actor ThumbnailService {
     private var inFlight: [URL: Task<CGImage?, Never>] = [:]
     private var active = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
-    private let maxConcurrent = 3
+    // v0.42: keep fewer thumbnail previews in the shared LibRaw gate so the first
+    // main RAW decode is not queued behind three slow Canon CR3 preview extractions.
+    private let maxConcurrent = 2
     private var generation: Int = 0
 
     /// Called when the folder changes: queued thumbnails from the old folder skip

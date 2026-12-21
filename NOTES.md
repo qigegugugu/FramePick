@@ -1307,3 +1307,16 @@ XMP 星级/色标/拒绝+过滤；废纸篓删除+撤回；复制/移动留用�
 - 实机：用 /tmp/fp_pureraw_test/A.ARW 临时占位触发 YUZE_AUTOTEST_PURERAW=original → `SELFTEST pureraw mode=original app=DxO PureRAW 6.app notice=已发送 1 张原文件到 DxO PureRAW 6；请在 PureRAW 中确认并开始处理`，PureRAW 6 被启动。该文件不是有效 RAW，仅验证查找/启动/传文件链路；真实 RAW 导入与副本实时导入待样片补测。测试后已退出 PureRAW。
 - 环境说明：/tmp 夹具隔夜被清理、外接盘未挂载，本轮未重跑依赖真实 RAW 的六品牌 focus/UI 基线/非 Bayer 性能完整 CI；既有 22 测试 + 新 1 测试全通过，无渲染/缓存/写队列改动；待样片恢复补跑。
 - 版本 0.41.0(57)；备份 _backup/v0.40.0/；README/NOTES/开发说明头部+§1+§17/使用说明同步；仍按 §16 自用版收尾声明进入按需维护，v0.41 为按需功能增量。后续重新打包 DMG（ad-hoc）并推 GitHub v0.41.0 Release。
+
+
+## 2026-12-21 v0.42.0（按需维护增量）：可信连拍分组 + 界面设置保存 + 更新检查 + Canon 缩略图缓解
+
+- 新 BurstDetector.swift：ImageIO 读 EXIF DateTimeOriginal/SubSecTimeOriginal + Make/Model；按拍摄时间排序；同相机、相邻拍摄时间 ≤1.5s、16×16 灰度指纹相似度 ≥0.82、最多 12 张才成组；缺日期/相机/缩略图不自动分组（不按 mtime 猜）；fingerprint/similarity 纯函数；detect 可注入 info/thumbnail 供测。
+- 新 BurstCoordinator.swift @MainActor ObservableObject：groups/scanning/lastScanNote/canUndo；scan 异步用 ThumbnailService；applyKeep 仅在确认后设一张 pick 其余 reject，记录打组前旗标快照；undoLastGroupMark 恢复；关闭时 clear。无删除/移动/星级颜色改动。
+- 新 BurstReviewView.swift sheet：逐组显示张数/最大间隔/相似度、横向缩略图；默认不预选，必须人工点选保留张 + 二次 NSAlert 确认才 applyKeep；支持重扫/撤销上次/关闭；空结果说明。顶栏照片菜单和菜单栏照片入口「连拍分组审阅…」；配置菜单开关 enableBurstGrouping（默认 true）；旧 mtime 直接打组/废纸篓 UI 入口移除（保留旧方法/BurstGrouper 历史测试）。
+- AppConfig 新增：showHistogram/showExif/showFocusPoint/showSidebar/showFilmstrip/usmEnabled 默认 true、focusPeakingMode 默认0（normalize clamp 0...3）、enableBurstGrouping true、autoCheckUpdates false；custom init(from:) decodeIfPresent 旧 JSON 兼容。
+- AppState+Interface.swift：init 调 applyInterfaceSettingsFromConfig() 恢复；interfaceFingerprint + ContentView .onChange 调 persistInterfaceSettings() 自动保存；配置菜单「恢复默认界面与设置…」NSAlert 确认→resetToDefaults+apply UI+clear burst+memory cache；不删照片/XMP/缓存文件；导入配置后也 apply UI。未做窗口拖动实时保存/sheet持久化。
+- 新 UpdateChecker.swift（URLSession，GET GitHub releases/latest，semver isNewer，12s timeout）+ AppState+Updates.swift（手动检查 NSAlert 打开下载页/最新 toast；autoCheck 延迟2.5s静默；toggleAutoCheckUpdates）；配置菜单「检查更新…」「✓ 启动时检查更新」；只检查+打开下载页，不自动下载/替换。测试未跑网络。
+- Canon 缓解：ThumbnailService.maxConcurrent 3→2；DecodeService.extractPreview 加线程安全 4 项 LRU 预览字节缓存（path key；缩略图/主图共用一次 LibRaw 提取；全局 LibRaw mutex 竞争缓解）。无解码结果变化；未用 CR3 实测（样片不可用），仅代码路径缓解，待用户复测。
+- 单测新增 testBurstDetectorUsesTimeCameraAndSimilarity + testUpdateCheckerAndInterfaceConfigDefaultsAndLegacyDecode；25 tests 通过；build_app/package_release 通过；DMG 0.42.0 生成；GitHub 推送发布。
+- 遗留：手工合并/拆分 UI 未做；真实连拍/Canon CR3 性能/界面持久化实际 UI 交互未实机验证（无样片或未做点击自动化）；更新检查未实际联网验证；既有样片依赖 CI 跳过。

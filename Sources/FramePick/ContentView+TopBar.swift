@@ -169,11 +169,9 @@ extension ContentView {
                     }
                 }
             }
-            if let group = state.burstGroup(), group.count >= 2 {
-                Section("连拍组（\(group.count) 张，按修改时间相邻）") {
-                    Button("保留当前，其余标为拒绝") { state.keepOnlyInBurst() }
-                    Button("保留当前，其余移入废纸篓…") { confirmTrashBurstPeers(group) }
-                }
+            Section("连拍分组（EXIF 拍摄时间 + 画面相似度）") {
+                Button("连拍分组审阅…") { state.openBurstReview() }
+                    .disabled(!AppConfigStore.shared.config.enableBurstGrouping)
             }
             Divider()
             Button("复制当前照片到…") { choosePhotoDestination(move: false) }

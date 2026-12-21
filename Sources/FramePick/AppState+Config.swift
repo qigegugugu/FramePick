@@ -26,6 +26,8 @@ extension AppState {
             let data = try Data(contentsOf: url)
             let cfg = try AppConfigStore.shared.importJSON(data)
             CacheLocation.shared.configure(config: cfg, projectFolder: folderURL)
+            applyInterfaceSettingsFromConfig()
+            burstCoordinator.clear()
             objectWillChange.send()
             setTransferNotice("已导入配置：默认筛选 \(cfg.defaultSelectionFilter.rating)★ / \(cfg.defaultSelectionFilter.flag.title) / 缓存 \(cfg.cacheMode.title) / ExifTool \(cfg.exifToolStrategy.title)")
             return nil

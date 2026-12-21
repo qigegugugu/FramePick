@@ -637,7 +637,23 @@ actor DecodeService {
 
     /// Embedded full-resolution JPEG bytes plus its pixel dimensions (the dimensions
     /// remain correct when we decode the JPEG straight to a 2048px fit preview).
+    // v0.42: LibRaw preview extraction is globally serialized by the C mutex. Cache a
+    // few recently extracted embedded previews so the filmstrip thumbnail and the main
+    // fit/full decode of the same file do not pay the extraction cost twice (Canon CR3
+    // preview extraction is notably slower than Fuji RAF).
+    private static let previewCacheLock = NSLock()
+    private static var previewCache: [String: (data: Data, pixelSize: CGSize)] = [:]
+    private static var previewCacheOrder: [String] = []
+
     nonisolated static func extractPreview(_ url: URL) -> (data: Data, pixelSize: CGSize)? {
+        previewCacheLock.lock()
+        if let hit = previewCache[url.path] {
+            previewCacheOrder.removeAll { $0 == url.path }
+            previewCacheOrder.append(url.path)
+            previewCacheLock.unlock()
+            return hit
+        }
+        previewCacheLock.unlock()
         var preview = CBRawPreview()
         url.withUnsafeFileSystemRepresentation { path in
             if let path = path {
@@ -648,7 +664,17 @@ actor DecodeService {
         guard let bytes = preview.data, preview.length > 0,
               preview.width > 0, preview.height > 0 else { return nil }
         let data = Data(bytes: bytes, count: preview.length)
-        return (data, CGSize(width: CGFloat(preview.width), height: CGFloat(preview.height)))
+        let result = (data: data, pixelSize: CGSize(width: CGFloat(preview.width), height: CGFloat(preview.height)))
+        previewCacheLock.lock()
+        previewCache[url.path] = result
+        previewCacheOrder.removeAll { $0 == url.path }
+        previewCacheOrder.append(url.path)
+        while previewCacheOrder.count > 4 {
+            let victim = previewCacheOrder.removeFirst()
+            previewCache.removeValue(forKey: victim)
+        }
+        previewCacheLock.unlock()
+        return result
     }
 
     nonisolated static func decodeImageData(_ data: Data) -> CGImage? {

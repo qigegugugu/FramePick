@@ -1,14 +1,14 @@
 # 帧择 FramePick 软件开发情况说明
 
 > 文档类型：软件开发状态 / 技术交接说明  
-> 当前版本：**v0.41.0 (57)**  
+> 当前版本：**v0.42.0 (58)**  
 > 更新日期：2026-12-20  
 > 工程目录：`mac-bird-cull`（历史名，保留）  
 > 应用产物：`build/FramePick.app`（约 26 MB，含内置 ExifTool）  
 > 适用平台：macOS 14+，当前构建 arm64  
 > 用户手册：[FramePick-使用说明.md](FramePick-使用说明.md)
 
-> **当前状态以最新节 §17（v0.41.0）为准；§1–§16 为历史记录，保留用于追溯各轮决策与测试数据。** v0.41.0 是按需维护阶段的功能增量（DxO PureRAW 交接 + 缩略图右键菜单收敛），不改变 §16 的自用版结构收尾完成声明；v0.40.0 起已进入按需维护。
+> **当前状态以最新节 §18（v0.42.0）为准；§1–§17 为历史记录，保留用于追溯各轮决策与测试数据。** v0.42.0 是按需维护阶段的功能增量（可信连拍分组、界面设置持久化/恢复默认、检查更新、Canon 缩略图竞争缓解），不改变 §16 的自用版结构收尾完成声明；v0.40.0 起已进入按需维护。
 
 ---
 
@@ -16,7 +16,7 @@
 
 **帧择（FramePick）** 是本地 macOS RAW 快速看图与选片工具（原「羽择 / YuZe」）。定位不变：本地、不写 RAW、不云端、不导出成片；只写同目录 XMP sidecar，显示层调整不落盘。
 
-当前版本 **v0.41.0 (57)**（2026-12-21，按需维护增量）。**自用版结构收尾完成声明见 §16；v0.40.0 起进入按需维护，不再自动生成下一轮结构性收尾任务。** 当前按需功能见 §17（DxO PureRAW 原文件/副本交接 + 缩略图右键菜单收敛）。 v0.36–v0.39 围绕「性能归因 + 对焦点实机验证 + UI 自动化边界 + 子 store 迁移」收尾：
+当前版本 **v0.42.0 (58)**（2026-12-21，按需维护增量）。**自用版结构收尾完成声明见 §16；v0.40.0 起进入按需维护，不再自动生成下一轮结构性收尾任务。** 当前按需功能见 §17（DxO PureRAW 原文件/副本交接 + 缩略图右键菜单收敛）。 v0.36–v0.39 围绕「性能归因 + 对焦点实机验证 + UI 自动化边界 + 子 store 迁移」收尾：
 
 - **渲染性能**：Bayer Metal GPU 管线保持；非 Bayer 预览先行（RAF 占位 51–67ms、DNG 占位 110–146ms <300ms）+ 后台 Apple RAW settle；v0.37 `CIRAWFilter.scaleFactor` 后同文件 RAF final 721–774ms（-30~36%）、Apple 缓存命中 70–77ms（<100ms）；DNG final 已知约 4.9s（Apple 线性 DNG 引擎限制；直渲 12/12 失败、scaleFactor 无显著收益、内嵌预览仅 256×58、LibRaw 返回 unsupported，保留 RGBA8 回退）。v0.38 补测 full RAW：RAF full 927ms、DNG full 4762ms（均 <30s；full 不走 preview scaleFactor）。
 - **对焦点**：内置 ExifTool 13.55 + 系统回退；六品牌横拍实拍通过（Sony/Canon/Nikon/Fuji/Panasonic/OM，详见 §14）。Nikon AFPointsUsed 网格为近似（UI `焦点≈` + 框上“近似网格·未实拍校准”+ 首次 toast，可在配置菜单关闭；关闭后底栏 `焦点≈已隐藏`）；Fuji 实拍面框与非 Sony 竖拍仍缺样片，仅几何单测，待实机。
@@ -38,7 +38,7 @@ mac-bird-cull/
 │   ├── FramePick/                      Swift 应用源码（约 9k 行）
 │   └── CLibRaw/                        LibRaw C 包装（预览/CPU/Bayer 解包/flip 探测/全局锁）
 ├── Resources/
-│   ├── Info.plist                      v0.41.0 (57)，Bundle ID local.yuze.culler（保留）
+│   ├── Info.plist                      v0.42.0 (58)，Bundle ID local.yuze.culler（保留）
 │   ├── AppIcon.icns / AppIcon-1024.png / AppIcon.iconset/
 │   └── ExifTool/                       内置 ExifTool 13.55 Perl 发行（约 20 MB）
 ├── Tests/FramePickTests/               XCTest 12 项
@@ -58,7 +58,7 @@ mac-bird-cull/
 ```
 
 - Swift 5.9，macOS 14+，arm64；`CFBundleIdentifier = local.yuze.culler` 保留（继承外接盘 TCC 权限和最近文件夹缓存；正式分发需迁移）。
-- `Info.plist` 版本 `0.35.0 (51)`（**历史记录；当前版本以 §17 为准 = 0.41.0 (57)**），`NSRemovableVolumesUsageDescription` 已有。
+- `Info.plist` 版本 `0.35.0 (51)`（**历史记录；当前版本以 §18 为准 = 0.42.0 (58)**），`NSRemovableVolumesUsageDescription` 已有。
 - `Package.swift` 仍硬编码 `/opt/homebrew/include`、`/opt/homebrew/lib`、`-lraw`、rpath；当前本机依赖 LibRaw 0.22.x（`libraw.25.dylib`）。
 
 ---
@@ -733,3 +733,46 @@ open build/FramePick.app --args "/Volumes/<external>/<user-folder>"
 - 版本 **0.41.0 (57)**；Info.plist/底栏 `v0.41`/README/NOTES/开发说明/使用说明同步；备份 `_backup/v0.40.0/`；自用版停止声明（§16）保持不变。
 - 测试：`swift test` **23 tests, 0 failures**；`swift build -c release`、`./scripts/build_app.sh` 通过；`package_release.sh` 重新生成 `dist/FramePick-0.41.0-arm64.dmg`（ad-hoc，仍非公证）；GitHub 推送并发布 v0.41.0 Release。
 - 回归说明：本机 `/tmp` 测试夹具在隔夜后被清理且外接盘未挂载，本轮无法重跑依赖真实 RAW 的六品牌 focus/UI 基线/非 Bayer 性能完整 CI；既有 22 项测试 + 新增 1 项测试全部通过，PureRAW 原文件交接实机链路已验证，UI 菜单改动为原生 SwiftUI contextMenu/CommandMenu + 编译通过；待挂载样片后可补跑 `ci_regression.sh`/UI 截图回归。无渲染/缓存/写队列逻辑改动。
+
+
+---
+
+## 18. v0.42.0（按需维护增量）：可信连拍分组 + 界面设置持久化 + 检查更新 + Canon 缩略图竞争缓解
+
+### 18.1 可信连拍分组（默认开启，可在配置菜单关闭）
+
+- 新 `BurstDetector.swift`：读取 ImageIO 容器元数据（EXIF `DateTimeOriginal` + `SubSecTimeOriginal`、Make/Model），按拍摄时间排序；同组条件：**相同相机 + 相邻拍摄时间 ≤1.5s + 相邻缩略图灰度相似度 ≥0.82 + 最大 12 张**；缺少拍摄时间/相机或缩略图不可用 → **不自动分组**（不再用 mtime 猜）；相似度用 16×16 灰度指纹平均绝对差，不引入第三方依赖。
+- 新 `BurstCoordinator.swift`（@MainActor ObservableObject）：`groups`、`scanning`、`lastScanNote`、`canUndo`；`scan()` 对当前 `files` 异步检测（使用 ThumbnailService，无完整 RAW 解码）；`applyKeep(in:keep:)` 只对明确确认的组改旗标：保留一张 `.pick`、其余 `.reject`，**不改星级/颜色、不删除/不移动、不写 RAW**；记录每组打组前旗标快照，`undoLastGroupMark()` 恢复原旗标；关闭分组开关时清空 groups/undo。
+- 新 `BurstReviewView.swift`（sheet）：逐组显示 `组 N · 张数 · 最大间隔s · 相似度%`，横向缩略图，**默认不预选保留张**，用户必须点选一张后点「保留所选，其余标为拒绝」并二次确认 NSAlert；有「重新扫描」「撤销上次连拍打组」「关闭」；空结果说明需要 EXIF 拍摄时间、相同相机和可比较缩略图；提示只改旗标、不删除。
+- 入口：顶栏「照片」菜单 `连拍分组（EXIF 拍摄时间 + 画面相似度）→ 连拍分组审阅…`；菜单栏「照片」也新增同名入口。旧的按修改时间 mtime 的「保留当前其余拒绝/废纸篓」UI 入口已移除（旧方法/BurstGrouper 保留供历史测试，不再作为 UI 操作入口）；不自动删除或移废纸篓任何照片。
+- 配置：`AppConfig.enableBurstGrouping` 默认 `true`；「配置」菜单 `✓ 启用连拍分组（EXIF + 相似度）` 可关闭/开启（关闭后菜单入口禁用，openBurstReview 提示去配置开启）；关闭后不会扫描/分组或改旗标。
+- 单测：`testBurstDetectorUsesTimeCameraAndSimilarity`（同相机/时间近/相似图成组；缺 EXIF 日期不猜入组；不同画面拆分；相似度边界与数组比较）。
+- **未实现/限制**：手工合并/拆分 UI 未做（当前安全策略是预览+人工选保留张+确认+撤销+可关闭，不做自动最佳/自动删除）；真实连拍样片校准（不同品牌阈值/连拍间隔/画面相似度）待挂载样片验证；当前没有真实样本验证过 1.5s/0.82 阈值，可能偏严/偏松，UI 会显示每组间隔与相似度供人工核对。
+
+### 18.2 界面设置持久化 + 恢复默认
+
+- `AppConfig` 新增 UI 字段（全部 `decodeIfPresent` 向后兼容旧 JSON）：`showHistogram/showExif/showFocusPoint/showSidebar/showFilmstrip/usmEnabled` 默认 true、`focusPeakingMode` 默认 0（0–3 clamp）、`enableBurstGrouping` true、`autoCheckUpdates` false。
+- `AppState+Interface.swift`：`applyInterfaceSettingsFromConfig()` 在 AppState init 恢复上述 UI 状态；`interfaceFingerprint` + ContentView `.onChange` → `persistInterfaceSettings()` 在用户切换面板/EXIF/直方图/焦点/USM/峰值时保存到配置 JSON（下次启动不再恢复默认）；`resetInterfaceAndSettingsToDefaults()`（配置菜单「恢复默认界面与设置…」+ NSAlert 二次确认）：`AppConfigStore.resetToDefaults()` + 应用默认 UI + 清空连拍 groups + CacheLocation 内存模式 + toast；**不删除照片、XMP 评分/旗标/颜色或缓存文件**；配置导入后也 `applyInterfaceSettingsFromConfig()`。
+- 注意：窗口尺寸仍按 AppConfig windowWidth/Height 仅用于新窗口默认（未实现拖动窗口实时保存）；`showFileManager`/`showXMPSync` 是临时 sheet，不作为启动时打开的界面状态保存；当前持久化的是面板/工具显示、直方图/EXIF/焦点/USM/峰值、默认筛选、缓存、窗口默认尺寸、连拍开关等设置。
+
+### 18.3 GitHub 更新检查
+
+- 新 `UpdateChecker.swift`（URLSession 无第三方依赖）：GET `https://api.github.com/repos/qigegugugu/FramePick/releases/latest`，语义版本比较 `isNewer`（去 v 前缀/按数字段，0.41.10 > 0.41.9），返回 latest tag/page；超时 12s；解析失败/非 2xx 抛错误。
+- `AppState+Updates.swift`：`checkForUpdates(silent:)` 手动检查显示 `发现 FramePick 新版本 v…` NSAlert（打开下载页面 / 稍后）或 toast `已是最新版本`；失败 toast（自动检查静默失败不打扰）；`toggleAutoCheckUpdates()` 写入 AppConfig.autoCheckUpdates（默认 false）；bootstrap 若开启则延迟 2.5s 静默检查。
+- 「配置」菜单：`✓ 启动时检查更新`、`检查更新…`。
+- **范围**：只做“检查 + 打开 GitHub Release 下载页”，不自动下载/不自动替换 app（避免未签名/未公证包静默覆盖；也无需 Sparkle 等大依赖）。用户下载 DMG 后拖入 Applications 替换；之后如接入 Developer ID 公证可再考虑自动更新器。
+- 单测：`testUpdateCheckerAndInterfaceConfigDefaultsAndLegacyDecode` 覆盖版本比较/默认值/旧 JSON 兼容/roundtrip/峰值 clamp；实际 GitHub 网络请求未在 XCTest 中跑（手动菜单检查依赖本机网络；本轮未实机验证网络响应）。
+
+### 18.4 Canon RAW 文件夹卡顿/缩略图慢的缓解
+
+- 线索：`Sources/CLibRaw/birdcull_raw.c` 的 `cb_extract_preview` 使用全局 `g_libraw_mutex` 串行化；主图 `fitPreview` 与胶片条缩略图（3 并发）都可能调用 LibRaw 内嵌预览提取；Canon CR3 的预览提取比 Fuji RAF 慢，打开文件夹时缩略图任务可能抢占/排在主图前，表现为“卡一小会才反应”。
+- 本轮低风险缓解：
+  1. `ThumbnailService.maxConcurrent` 3 → **2**（减少缩略图占用 LibRaw 全局锁的队列长度，让首张主图解码有机会更快进入）；
+  2. `DecodeService.extractPreview` 增加线程安全 **4 项 LRU 预览字节缓存**（按 path，锁保护），让同一文件的缩略图与主图 fit/full 共用一次 LibRaw 预览提取，避免重复成本；不改变 RAW/解码结果，不改变缓存键/XMP。
+- **未验证**：本机 `/tmp` RAW 样片已清理、外接盘未挂载，没有 Canon CR3 实拍样本可复测；以上是基于代码路径的低风险缓解，不保证完全解决，也未拿到 Canon vs Fuji 的 before/after 时间。需要用户/有样片时用 `YUZE_GPU_TIMING=1`/Instruments/记录打开文件夹与缩略图耗时验证；若仍慢，下一步可考虑 Canon 专用快速缩略图路径或按文件类型并行策略。
+
+### 18.5 v0.42.0 验证 / 发布
+
+- 版本 **0.42.0 (58)**；Info.plist/底栏 v0.42/README/NOTES/开发说明/使用说明同步；备份 `_backup/v0.41.0/`。
+- 测试：`swift test` **25 tests, 0 failures**；`swift build -c release`、`build_app.sh`、`package_release.sh` 通过；DMG 已重新生成 `dist/FramePick-0.42.0-arm64.dmg`（ad-hoc 未公证）；GitHub 提交/推送/Release v0.42.0。
+- 回归限制：`/tmp` 样片/外接盘未挂载，依赖真实 RAW/截图的完整 CI（六品牌 focus、UI 截图、非 Bayer 性能）跳过；无渲染解码逻辑之外的行为改变（仅预览 LRU 缓存与并发 2→2 变更）；PureRAW/已有 23→25 项测试均通过（含新加 burst/update/config 2 项）。

@@ -37,6 +37,9 @@ struct ContentView: View {
         .onChange(of: state.openSourcePickerRequest) { _, _ in
             chooseSourceFolder()
         }
+        .onChange(of: state.interfaceFingerprint) { _, _ in
+            state.persistInterfaceSettings()
+        }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first else { return false }
             state.open(url)
@@ -74,6 +77,10 @@ struct ContentView: View {
             FileManagerView(onClose: { showFileManager = false })
                 .environmentObject(state)
                 .environmentObject(viewer)
+        }
+        .sheet(isPresented: $state.showBurstReview) {
+            BurstReviewView(onClose: { state.showBurstReview = false })
+                .environmentObject(state)
         }
         .sheet(item: $folderPickerRequest) { request in
             FolderPickerView(
@@ -805,7 +812,7 @@ struct ContentView: View {
 
             Spacer()
 
-            Text("v0.41 · \(AppState.librawVersion)")
+            Text("v0.42 · \(AppState.librawVersion)")
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.22))
                 .padding(.bottom, 16)

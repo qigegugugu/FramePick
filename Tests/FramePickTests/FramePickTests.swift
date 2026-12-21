@@ -509,4 +509,73 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(try AppConfigStore.decodeForImport(Data(legacy.utf8)).pureRawCopyDirectory, "")
     }
 
+    func testBurstDetectorUsesTimeCameraAndSimilarity() async throws {
+        let d = Date(timeIntervalSince1970: 1_700_000_000)
+        let urls = ["a.ARW", "b.ARW", "c.ARW", "d.ARW"].map { URL(fileURLWithPath: "/tmp/burst-test-\($0)") }
+        let infos: [String: BurstMediaInfo] = [
+            urls[0].path: BurstMediaInfo(captureDate: d, camera: "Sony|A7"),
+            urls[1].path: BurstMediaInfo(captureDate: d.addingTimeInterval(0.4), camera: "Sony|A7"),
+            urls[2].path: BurstMediaInfo(captureDate: d.addingTimeInterval(4.0), camera: "Sony|A7"), // large gap
+            urls[3].path: BurstMediaInfo(captureDate: d.addingTimeInterval(4.3), camera: "Canon|R5") // different camera
+        ]
+        func testImage(_ gray: CGFloat) -> CGImage {
+            let cs = CGColorSpaceCreateDeviceRGB()
+            let ctx = CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctx.setFillColor(red: gray, green: gray, blue: gray, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+            return ctx.makeImage()!
+        }
+        let img = testImage(0.5)
+        let groups = await BurstDetector.detect(
+            urls: urls, maxGap: 1.5, minSimilarity: 0.8,
+            info: { infos[$0.path] ?? BurstMediaInfo(captureDate: nil, camera: "") },
+            thumbnail: { _ in img }
+        )
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups.first?.urls, [urls[0], urls[1]])
+        // Missing capture date must never be guessed into a group.
+        let withMissing = await BurstDetector.detect(
+            urls: [urls[0], URL(fileURLWithPath: "/tmp/burst-test-missing.ARW"), urls[1]],
+            maxGap: 1.5, minSimilarity: 0.8,
+            info: { infos[$0.path] ?? BurstMediaInfo(captureDate: nil, camera: "Sony|A7") },
+            thumbnail: { _ in img }
+        )
+        XCTAssertEqual(withMissing.first?.urls, [urls[0], urls[1]])
+        // Different picture content splits even when time/camera match.
+        let dark = testImage(0.0)
+        let split = await BurstDetector.detect(
+            urls: [urls[0], urls[1]], maxGap: 1.5, minSimilarity: 0.8,
+            info: { infos[$0.path] ?? BurstMediaInfo(captureDate: nil, camera: "") },
+            thumbnail: { url in url == urls[0] ? img : dark }
+        )
+        XCTAssertTrue(split.isEmpty)
+        XCTAssertEqual(BurstDetector.similarity([0, 1, 0], [0, 1, 0]), 1.0, accuracy: 0.0001)
+        XCTAssertLessThan(BurstDetector.similarity([0, 0], [1, 1]), 0.01)
+    }
+
+    func testUpdateCheckerAndInterfaceConfigDefaultsAndLegacyDecode() throws {
+        XCTAssertTrue(UpdateChecker.isNewer("0.42.0", than: "0.41.0"))
+        XCTAssertTrue(UpdateChecker.isNewer("v0.43", than: "0.42.0"))
+        XCTAssertFalse(UpdateChecker.isNewer("0.41.0", than: "0.41.0"))
+        XCTAssertFalse(UpdateChecker.isNewer("0.41.9", than: "0.41.10"))
+        let d = AppConfig()
+        XCTAssertTrue(d.showHistogram); XCTAssertTrue(d.showExif); XCTAssertTrue(d.showFocusPoint)
+        XCTAssertTrue(d.showSidebar); XCTAssertTrue(d.showFilmstrip); XCTAssertTrue(d.usmEnabled)
+        XCTAssertEqual(d.focusPeakingMode, 0); XCTAssertTrue(d.enableBurstGrouping); XCTAssertFalse(d.autoCheckUpdates)
+        var c = d
+        c.showHistogram = false; c.showExif = false; c.showFocusPoint = false; c.showSidebar = false
+        c.showFilmstrip = false; c.usmEnabled = false; c.focusPeakingMode = 3
+        c.enableBurstGrouping = false; c.autoCheckUpdates = true
+        let round = try AppConfigStore.decodeForImport(JSONEncoder().encode(c))
+        XCTAssertFalse(round.showHistogram); XCTAssertFalse(round.showExif); XCTAssertFalse(round.showFocusPoint)
+        XCTAssertFalse(round.showSidebar); XCTAssertFalse(round.showFilmstrip); XCTAssertFalse(round.usmEnabled)
+        XCTAssertEqual(round.focusPeakingMode, 3); XCTAssertFalse(round.enableBurstGrouping); XCTAssertTrue(round.autoCheckUpdates)
+        let legacy = "{\"schemaVersion\":1,\"defaultRatingFilter\":2,\"cacheMode\":\"memoryOnly\",\"exifToolStrategy\":\"bundledFirst\"}"
+        let old = try AppConfigStore.decodeForImport(Data(legacy.utf8))
+        XCTAssertTrue(old.enableBurstGrouping); XCTAssertTrue(old.showHistogram); XCTAssertFalse(old.autoCheckUpdates)
+        var clamped = c; clamped.focusPeakingMode = 99
+        XCTAssertEqual(clamped.normalized().focusPeakingMode, 3)
+    }
+
 }

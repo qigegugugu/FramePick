@@ -49,6 +49,18 @@ struct AppConfig: Codable, Equatable, Sendable {
     var firstApproxFocusNoticeShown: Bool = false
     /// Optional root for DxO PureRAW handoff copies (empty = ~/Pictures/FramePick Handoff).
     var pureRawCopyDirectory: String = ""
+    // v0.42 interface/settings persistence (remember what the user opened/toggled).
+    var showHistogram: Bool = true
+    var showExif: Bool = true
+    var showFocusPoint: Bool = true
+    var showSidebar: Bool = true
+    var showFilmstrip: Bool = true
+    var usmEnabled: Bool = true
+    var focusPeakingMode: Int = 0
+    // v0.42 trusted burst grouping (EXIF capture time + similarity) toggle.
+    var enableBurstGrouping: Bool = true
+    // v0.42 optional launch-time GitHub release check (manual check is always available).
+    var autoCheckUpdates: Bool = false
 
     var defaultSelectionFilter: (rating: Int, flag: FlagFilter, color: ColorFilter) {
         let r = max(0, min(5, defaultRatingFilter))
@@ -64,6 +76,8 @@ struct AppConfig: Codable, Equatable, Sendable {
         case schemaVersion, defaultRatingFilter, defaultFlagFilter, defaultColorFilter
         case cacheMode, cacheDirectory, exifToolStrategy, windowWidth, windowHeight
         case showApproxFocusGrid, firstApproxFocusNoticeShown, pureRawCopyDirectory
+        case showHistogram, showExif, showFocusPoint, showSidebar, showFilmstrip, usmEnabled, focusPeakingMode
+        case enableBurstGrouping, autoCheckUpdates
     }
 
     func normalized() -> AppConfig {
@@ -78,6 +92,7 @@ struct AppConfig: Codable, Equatable, Sendable {
         c.windowHeight = max(460, min(4000, windowHeight))
         c.cacheDirectory = cacheDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         c.pureRawCopyDirectory = pureRawCopyDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.focusPeakingMode = max(0, min(3, focusPeakingMode))
         return c
     }
 }
@@ -260,5 +275,14 @@ extension AppConfig {
         showApproxFocusGrid = try c.decodeIfPresent(Bool.self, forKey: .showApproxFocusGrid) ?? true
         firstApproxFocusNoticeShown = try c.decodeIfPresent(Bool.self, forKey: .firstApproxFocusNoticeShown) ?? false
         pureRawCopyDirectory = try c.decodeIfPresent(String.self, forKey: .pureRawCopyDirectory) ?? ""
+        showHistogram = try c.decodeIfPresent(Bool.self, forKey: .showHistogram) ?? true
+        showExif = try c.decodeIfPresent(Bool.self, forKey: .showExif) ?? true
+        showFocusPoint = try c.decodeIfPresent(Bool.self, forKey: .showFocusPoint) ?? true
+        showSidebar = try c.decodeIfPresent(Bool.self, forKey: .showSidebar) ?? true
+        showFilmstrip = try c.decodeIfPresent(Bool.self, forKey: .showFilmstrip) ?? true
+        usmEnabled = try c.decodeIfPresent(Bool.self, forKey: .usmEnabled) ?? true
+        focusPeakingMode = try c.decodeIfPresent(Int.self, forKey: .focusPeakingMode) ?? 0
+        enableBurstGrouping = try c.decodeIfPresent(Bool.self, forKey: .enableBurstGrouping) ?? true
+        autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
     }
 }

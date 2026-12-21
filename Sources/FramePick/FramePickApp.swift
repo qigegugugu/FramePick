@@ -73,6 +73,9 @@ struct FramePickApp: App {
                 .disabled(state.files.isEmpty)
             }
             CommandMenu("照片") {
+                Button("连拍分组审阅…") { state.openBurstReview() }
+                    .disabled(!AppConfigStore.shared.config.enableBurstGrouping)
+                Divider()
                 Menu("发送到 DxO PureRAW") {
                     Button("当前照片 · 原文件") { state.sendCurrentToPureRaw(copy: false) }
                     Button("当前照片 · 副本（原片不动）") { state.sendCurrentToPureRaw(copy: true) }
@@ -84,6 +87,16 @@ struct FramePickApp: App {
                 Button("在 Finder 中显示 DxO PureRAW 副本目录") { state.revealPureRawCopyDirectory() }
             }
             CommandMenu("配置") {
+                Button(AppConfigStore.shared.config.enableBurstGrouping ? "✓ 启用连拍分组（EXIF + 相似度）" : "启用连拍分组（EXIF + 相似度）") {
+                    state.toggleBurstGrouping()
+                }
+                Button(AppConfigStore.shared.config.autoCheckUpdates ? "✓ 启动时检查更新" : "启动时检查更新") {
+                    state.toggleAutoCheckUpdates()
+                }
+                Button("检查更新…") { state.checkForUpdates() }
+                Divider()
+                Button("恢复默认界面与设置…") { state.resetInterfaceAndSettingsToDefaults() }
+                Divider()
                 Button("导出配置…") { state.chooseExportConfig() }
                 Button("导入配置…") { state.chooseImportConfig() }
                 Divider()

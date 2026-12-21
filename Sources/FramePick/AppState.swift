@@ -101,6 +101,10 @@ final class AppState: ObservableObject {
     let transferCoordinator = TransferCoordinator()
     /// Child store: owns XMP sync assistant state + sidecar read/write logic.
     let xmpCoordinator: XMPCoordinator
+    /// v0.42: trusted burst grouping review (EXIF capture time + thumbnail similarity).
+    let burstCoordinator = BurstCoordinator()
+    @Published var showBurstReview = false
+    @Published var updateCheckInFlight = false
     var transferProgress: TransferProgress? { transferCoordinator.transferProgress }
     var canUndoFileOp: Bool { transferCoordinator.canUndoFileOp }
     var isTransferActive: Bool { transferCoordinator.isTransferActive }
@@ -187,6 +191,11 @@ final class AppState: ObservableObject {
         xmpCoordinator.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }.store(in: &cancellables)
+        burstCoordinator.host = self
+        burstCoordinator.objectWillChange.sink { [weak self] _ in
+            self?.objectWillChange.send()
+        }.store(in: &cancellables)
+        applyInterfaceSettingsFromConfig()
         let saved = UserDefaults.standard.stringArray(forKey: "recentFolders") ?? []
         recentFolders = saved.map { URL(fileURLWithPath: $0) }
         // When the viewer enters a manual zoom (100%, pinch, +/-), upgrade the
@@ -230,6 +239,12 @@ final class AppState: ObservableObject {
         guard !didBootstrap else { return }
         didBootstrap = true
         let env = ProcessInfo.processInfo.environment
+        if AppConfigStore.shared.config.autoCheckUpdates {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_500_000_000)
+                self?.checkForUpdates(silent: true)
+            }
+        }
         if let configPath = env["YUZE_AUTOTEST_IMPORT_CONFIG"], !configPath.isEmpty {
             let err = self.importConfig(from: URL(fileURLWithPath: configPath))
             let cfg = AppConfigStore.shared.config
