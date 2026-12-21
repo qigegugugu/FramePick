@@ -793,3 +793,10 @@ open build/FramePick.app --args "/Volumes/<external>/<user-folder>"
 - 全目录根（4830 张可读 ORF）0.75 阈值只读诊断：156 组、全部 4830 张入组、最大组 365 张；耗时 196.4s（串行指纹阶段）。样本来自同一观鸟行程，组间隔/画面需人工复核，不把它当作“零误分”证明。
 - 性能：缩略图缓存键加入 maxPixel（burst 指纹用 64px 不再污染 filmstrip 360px 缓存）；BurstDetector 并发预取指纹（ThumbnailService 仍限 2 并发）；lianpai5 224 张从 10.18s 降到 7.16s；lianpai6 81 张 1.80s→1.38s；lianpai8 64 张 1.19s→0.80s。4830 张全目录未重跑并行后总时长，预计约减半但仍是分钟级；大文件夹扫描应为后台进度任务、不要当秒级操作。
 - 单测更新默认阈值 0.75 断言；25 tests 通过；版本 0.42.2 (60)；旧 mtime 路径不用于 UI；Canon CR3 未在本轮挂载卷中找到（find /Volumes/KIOXIA -maxdepth 3 -iname '*.cr3' 无结果），Canon 实拍性能与连拍阈值仍待验证；副本压力法见 NOTES/对话记录，不作为真实连拍校准。
+
+
+### 18.8 v0.42.3：连拍指纹 ImageIO 快速并行路径（基础使用响应）
+
+- 真实 OM 复核后新增 `BurstDetector.fastFingerprint(for:)`：只用 ImageIO 嵌入 64px 缩略图 + 指纹，不进入 LibRaw 全局预览锁；`detect` 并发 task group 优先用该路径，失败才回退 ThumbnailService（LibRaw，最多 2 并发）。无文件修改/无 XMP 写入；分组阈值仍 0.75，lianpai6/8 结果不变（均 1 组）。
+- 回测（真实 KIOXIA OM 样本，冷/热缓存有波动）：lianpai5 224 张 7.16s→3.34s（同一轮热缓存）；lianpai6 冷启动 9.09s（比之前 1.38s 慢，首次外接盘随机读/ImageIO 冷路径），lianpai8 1.70s（之前 0.80s）；结果分组一致、平均相似度一致（0.86/0.92/0.95）。因此快速路径并非所有场景都更快，保留缩略图回退；基础使用仍需后台可取消扫描（当前只有 sheet 进度，未实现取消按钮）与巨大的 4830 张目录分钟级等待预期。
+- 25 tests 通过；版本 0.42.3 (61)；README/使用说明维持 0.75 阈值说明；备份 _backup/v0.42.2/。

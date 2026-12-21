@@ -44,6 +44,23 @@ enum BurstDetector {
         return BurstMediaInfo(captureDate: base.addingTimeInterval(frac), camera: camera)
     }
 
+    /// Fast burst-only fingerprint: asks ImageIO for an embedded 64px thumbnail,
+    /// bypassing LibRaw's global preview mutex so many files can be fingerprinted in
+    /// parallel during grouping. Falls back to ThumbnailService if unavailable.
+    static func fastFingerprint(for url: URL) -> [Float]? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: false,
+            kCGImageSourceCreateThumbnailFromImageIfAbsent: false,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 64,
+            kCGImageSourceShouldCacheImmediately: true,
+        ]
+        guard let img = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        let fp = fingerprint(img)
+        return fp.isEmpty ? nil : fp
+    }
+
     static func fingerprint(_ image: CGImage) -> [Float] {
         let n = 16
         var bytes = [UInt8](repeating: 0, count: n * n * 4)
@@ -77,6 +94,7 @@ enum BurstDetector {
                        minSimilarity: Double = defaultMinSimilarity,
                        maxSize: Int = defaultMaxSize,
                        info: ((URL) -> BurstMediaInfo)? = nil,
+                       fastFingerprint: ((URL) -> [Float]?)? = nil,
                        thumbnail: ((URL) async -> CGImage?)? = nil) async -> [SmartBurstGroup] {
         let infoFn = info ?? { BurstDetector.mediaInfo(for: $0) }
         let items: [(url: URL, info: BurstMediaInfo, date: Date)] = urls.compactMap { url in
@@ -91,11 +109,14 @@ enum BurstDetector {
         // Prefetch fingerprints concurrently; ThumbnailService bounds actual decode
         // concurrency. Real 5k-photo OM folders took ~3m sequential; parallel prefetch
         // roughly halves that while keeping the same deterministic grouping pass.
-        if let thumb = thumbnail {
+        if thumbnail != nil || fastFingerprint != nil {
             await withTaskGroup(of: (String, [Float]).self) { group in
                 for item in items {
                     group.addTask {
-                        if let img = await thumb(item.url) {
+                        if let fast = fastFingerprint, let fp = fast(item.url) {
+                            return (item.url.path, fp)
+                        }
+                        if let thumb = thumbnail, let img = await thumb(item.url) {
                             return (item.url.path, BurstDetector.fingerprint(img))
                         }
                         return (item.url.path, [])
@@ -119,7 +140,7 @@ enum BurstDetector {
             guard let prev = current.last else { current = [item]; continue }
             let gap = abs(item.date.timeIntervalSince(prev.date))
             var canJoin = gap <= maxGap && current.count < max(2, maxSize) && !prev.info.camera.isEmpty && prev.info.camera == item.info.camera
-            if canJoin, thumbnail != nil {
+            if canJoin, thumbnail != nil || fastFingerprint != nil {
                 let sim = similarity(prints[prev.url.path] ?? [], prints[item.url.path] ?? [])
                 canJoin = sim >= minSimilarity
                 if canJoin { sims.append(sim) }
