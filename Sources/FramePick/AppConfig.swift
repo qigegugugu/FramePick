@@ -70,7 +70,7 @@ struct AppConfig: Codable, Equatable, Sendable {
     /// Hard safety cap for one burst group (A1 20–30 fps bird bursts can be 100+ frames).
     var burstMaxSize: Int = 500
     // v0.42 optional launch-time GitHub release check (manual check is always available).
-    var autoCheckUpdates: Bool = false
+    var autoCheckUpdates: Bool = true
 
     var defaultSelectionFilter: (rating: Int, flag: FlagFilter, color: ColorFilter) {
         let r = max(0, min(5, defaultRatingFilter))
@@ -297,6 +297,6 @@ extension AppConfig {
         followFocusWhenZoomed = try c.decodeIfPresent(Bool.self, forKey: .followFocusWhenZoomed) ?? true
         enableBurstGrouping = try c.decodeIfPresent(Bool.self, forKey: .enableBurstGrouping) ?? false
         burstMaxSize = try c.decodeIfPresent(Int.self, forKey: .burstMaxSize) ?? 500
-        autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
+        autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
     }
 }
