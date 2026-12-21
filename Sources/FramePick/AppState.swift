@@ -104,6 +104,7 @@ final class AppState: ObservableObject {
     /// v0.42: trusted burst grouping review (EXIF capture time + thumbnail similarity).
     let burstCoordinator = BurstCoordinator()
     @Published var showBurstReview = false
+    @Published var showShortcuts = false
     @Published var updateCheckInFlight = false
     var transferProgress: TransferProgress? { transferCoordinator.transferProgress }
     var canUndoFileOp: Bool { transferCoordinator.canUndoFileOp }
@@ -160,6 +161,8 @@ final class AppState: ObservableObject {
     private var didApplyDebugZoom = false
     var pendingSteps: Int = 0       // queued navigation, consumed one frame at a time
     private var pumpTask: Task<Void, Never>?
+    private var fullPrefetchTask: Task<Void, Never>?
+    private var focusPrefetchTask: Task<Void, Never>?
     private var lastFramePresentedAt: CFAbsoluteTime = 0
     var presentedFrameCount: Int = 0
     private var expandedFolderPaths: Set<String> = []
@@ -650,13 +653,16 @@ final class AppState: ObservableObject {
 
     /// Compare grid thumbnails use the same GPU RAW colour as the main view for ARW,
     /// and the normal full image for JPEGs.
-    func compareImage(for url: URL) async -> CGImage? {
+    func compareImage(for url: URL) async -> (image: CGImage, pixelSize: CGSize)? {
         if RAWFormats.isRAW(url) {
-            if let gpu = await decode.gpuRawFit(for: url, priority: .userInitiated) { return gpu.image }
-            if let fast = await decode.fitPreview(for: url, priority: .userInitiated) { return fast.image }
+            if let gpu = await decode.gpuRawFit(for: url, priority: .userInitiated) { return (gpu.image, gpu.pixelSize) }
+            if let fast = await decode.fitPreview(for: url, priority: .userInitiated) { return (fast.image, fast.pixelSize) }
             return nil
         }
-        return await decode.images(for: url, priority: .userInitiated)?.full
+        if let bundle = await decode.images(for: url, priority: .userInitiated) {
+            return (bundle.full, CGSize(width: bundle.full.width, height: bundle.full.height))
+        }
+        return nil
     }
 
     private func invalidateTreeChildren(_ parent: URL) {
@@ -1158,6 +1164,10 @@ final class AppState: ObservableObject {
         filePrefetchTask = nil
         settleTask?.cancel()
         settleTask = nil
+        fullPrefetchTask?.cancel()
+        fullPrefetchTask = nil
+        focusPrefetchTask?.cancel()
+        focusPrefetchTask = nil
         rawFullTask?.cancel()
         rawFullTask = nil
         fullPreviewTask?.cancel()
@@ -1194,11 +1204,81 @@ final class AppState: ObservableObject {
 
         mainTask = Task { [weak self] in
             guard let self = self else { return }
+            // Use prefetched/cached AF metadata before the new pixels are published so
+            // the focus-centered viewport is applied in the same paint (no late jump).
+            let cachedFlip = RAWFormats.isRAW(url) ? DecodeService.rawFlip(for: url) : 0
+            let cachedFocus = await self.focusService.cachedFocus(for: url, flip: cachedFlip)
+            guard gen == self.selectionGeneration, !Task.isCancelled else { return }
+            self.focusPoint = cachedFocus
+            if useFastFit && rawMode && self.shouldDirectFinalNonBayer(url) {
+                // FRV-like: no visually different embedded JPEG placeholder for RAF.
+                // Wait for the final Apple RAW texture (cached/prefetched = instant;
+                // uncached usually ~0.3–0.8s), showing a neutral loading indicator.
+                self.index = newIndex
+                self.selectionID += 1
+                self.loadExif(for: url, gen: gen)
+                self.currentImage = nil
+                self.currentFitImage = nil
+                self.currentGPUImage = nil
+                self.currentGPUFitImage = nil
+                self.histogram = nil
+                self.imagePixelSize = .zero
+                self.isLoading = true
+                self.showLoadingBadge = true
+                self.statusText = ""
+                self.isRawApplied = false
+                self.rawFullURL = nil
+                let epoch = self.selectionEpoch
+                if let gpu = await self.decode.gpuTextureFit(for: url, priority: .userInitiated,
+                                                              exposureEV: Float(self.exposureEV),
+                                                              usmEnabled: self.usmEnabled,
+                                                              contrastGrade: self.contrastGrade, epoch: epoch) {
+                    guard gen == self.selectionGeneration, !Task.isCancelled else { return }
+                    self.applyFitGPUTexture(gpu, url: url, apple: true)
+                    return
+                }
+            }
+            if useZoomPreview && rawMode && !self.fastPreviewActive && self.shouldDirectFinalNonBayer(url) {
+                // Quality-first zoom: show the final 2560px Apple RAW directly instead of
+                // a full-resolution embedded JPEG, then let full RAW settle in background.
+                self.index = newIndex
+                self.selectionID += 1
+                self.loadExif(for: url, gen: gen)
+                self.currentImage = nil
+                self.currentFitImage = nil
+                self.currentGPUImage = nil
+                self.currentGPUFitImage = nil
+                self.histogram = nil
+                self.imagePixelSize = .zero
+                self.isLoading = true
+                self.showLoadingBadge = true
+                self.statusText = ""
+                self.isRawApplied = false
+                self.rawFullURL = nil
+                let epoch = self.selectionEpoch
+                if let gpu = await self.decode.gpuTextureZoom(for: url, priority: .userInitiated,
+                                                               exposureEV: Float(self.exposureEV),
+                                                               usmEnabled: self.usmEnabled,
+                                                               contrastGrade: self.contrastGrade, epoch: epoch) {
+                    guard gen == self.selectionGeneration, !Task.isCancelled else { return }
+                    self.applyZoomGPUTexture(gpu, url: url)
+                    return
+                }
+            }
             if useGpuRaw {
+                // FRV-like settled zoom: for a single/calm zoom step, request the final
+                // full GPU texture directly (A1 8660×5784 measured ~109ms) rather than
+                // painting an upscaled 2560px texture then swapping to full. While the
+                // user holds the arrow key (selectHold), keep the fast 2560 preview.
+                let directFullZoom = !selectFit && !selectHold
+                    && AppConfigStore.shared.config.preferFinalNonBayer
                 let gpu: GPURawTexture?
                 if selectFit || selectHold {
                     gpu = await self.decode.gpuTextureFit(for: url, priority: .userInitiated,
                                                           exposureEV: Float(self.exposureEV), usmEnabled: self.usmEnabled, contrastGrade: self.contrastGrade, epoch: self.selectionEpoch)
+                } else if directFullZoom {
+                    gpu = await self.decode.gpuTextureFull(for: url, priority: .userInitiated,
+                                                           exposureEV: Float(self.exposureEV), usmEnabled: self.usmEnabled, contrastGrade: self.contrastGrade, epoch: self.selectionEpoch)
                 } else {
                     gpu = await self.decode.gpuTextureZoom(for: url, priority: .userInitiated,
                                                            exposureEV: Float(self.exposureEV), usmEnabled: self.usmEnabled, contrastGrade: self.contrastGrade, epoch: self.selectionEpoch)
@@ -1222,18 +1302,23 @@ final class AppState: ObservableObject {
                     self.isLoading = false
                     self.showLoadingBadge = false
                     self.isRawApplied = true
-                    self.rawFullURL = nil
+                    self.rawFullURL = directFullZoom ? url : nil
                     self.lastFramePresentedAt = CFAbsoluteTimeGetCurrent()
                     self.presentedFrameCount += 1
                     let timing = elapsedMs < 40 ? "缓存命中" : String(format: "%.0f ms", elapsedMs)
                     self.statusText = "\(w) × \(h) · RAW 色彩 · \(timing)"
                     self.applyDebugZoomIfNeeded()
                     self.startPrefetch()
-                    if selectFit && !self.viewer.isFit {
+                    if directFullZoom {
+                        // Already the final full-resolution GPU texture. After a short
+                        // dwell in zoom, optionally warm the next photo's full texture
+                        // (one neighbor only, memory-aware) so the next zoom step is instant.
+                        self.scheduleIdleFullPrefetch()
+                    } else if selectFit && !self.viewer.isFit {
                         self.ensureFullRawForCurrent()
                     } else if !selectFit {
-                        // Zoomed: this 2048/2560px GPU RAW is a fast culling preview;
-                        // render full-resolution RAW for the settled frame.
+                        // Held/rapid zoom: this 2048/2560px GPU RAW is a fast culling
+                        // preview; render full-resolution RAW once the key settles.
                         self.scheduleRawSettle(gen: gen, url: url)
                     }
                 } else {
@@ -1496,6 +1581,16 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Quality-first display: non-Bayer fit (except linear DNG) waits for the final
+    /// Apple RAW texture instead of flashing a different camera-JPEG placeholder.
+    /// Neighbors prefetch final Apple textures so stepping stays responsive.
+    private func shouldDirectFinalNonBayer(_ url: URL) -> Bool {
+        AppConfigStore.shared.config.preferFinalNonBayer
+            && url.pathExtension.lowercased() != "dng"
+            && !GPURawRenderer.shared.supports(url)
+            && AppleRawRenderer.shared.supports(url)
+    }
+
     /// Three parallel prefetch lanes: next, next2, next3, previous. Stale lanes are
     /// cancelled on every selection (latest-wins). Fit view prefetches 2048px embedded
     /// previews; manual zoom prefetches full embedded JPEGs (both via ImageIO, 3 lanes).
@@ -1510,6 +1605,7 @@ final class AppState: ObservableObject {
         let zoomed = !viewer.isFit
         let prefetchFitPreview = !zoomed || fastPreviewActive
         let prefetchGpuRaw = rawMode && GPURawRenderer.shared.isAvailable
+        let prefetchAppleFinal = prefetchGpuRaw && (currentURL.map { shouldDirectFinalNonBayer($0) } ?? false)
         let prefetchEpoch = selectionEpoch
         let prefetchEV = Float(exposureEV)
         let prefetchUSM = usmEnabled
@@ -1525,7 +1621,9 @@ final class AppState: ObservableObject {
         // deeper prefetch window there: 8 ahead + 1 behind, matching FRV's ~10-deep
         // RAW prefetch. Embedded-preview mode keeps the measured 3+1 optimum.
         let offsets: [Int]
-        if prefetchGpuRaw {
+        if prefetchAppleFinal {
+            offsets = prefetchForward ? [1, 2, -1] : [-1, -2, 1]
+        } else if prefetchGpuRaw {
             offsets = prefetchForward ? Array(1...8) + [-1] : Array((-8...(-1)).reversed()) + [1]
         } else {
             offsets = prefetchForward ? [1, 2, 3, -1] : [-1, -2, -3, 1]
@@ -1553,6 +1651,12 @@ final class AppState: ObservableObject {
                             } else {
                                 _ = await self.decode.gpuTextureZoom(for: url, priority: .utility, exposureEV: prefetchEV, usmEnabled: prefetchUSM, contrastGrade: prefetchContrast, epoch: prefetchEpoch)
                             }
+                        } else if prefetchAppleFinal && AppleRawRenderer.shared.supports(url) {
+                            if prefetchFitPreview {
+                                _ = await self.decode.gpuTextureFit(for: url, priority: .utility, exposureEV: prefetchEV, usmEnabled: prefetchUSM, contrastGrade: prefetchContrast, epoch: prefetchEpoch)
+                            } else {
+                                _ = await self.decode.gpuTextureZoom(for: url, priority: .utility, exposureEV: prefetchEV, usmEnabled: prefetchUSM, contrastGrade: prefetchContrast, epoch: prefetchEpoch)
+                            }
                         } else if prefetchFitPreview {
                             _ = await self.decode.fitPreview(for: url, priority: .utility)
                         } else {
@@ -1564,6 +1668,31 @@ final class AppState: ObservableObject {
                 }
             }
             prefetchTasks.append(task)
+        }
+        scheduleFocusPrefetch(gen: gen)
+    }
+
+    /// Prefetch AF metadata for the next/previous photo after the current frame has
+    /// settled, so zoomed switching can center on the focus point in the first paint.
+    private func scheduleFocusPrefetch(gen: Int) {
+        focusPrefetchTask?.cancel()
+        focusPrefetchTask = nil
+        guard !viewer.isFit, AppConfigStore.shared.config.followFocusWhenZoomed,
+              !files.isEmpty else { return }
+        let offsets = prefetchForward ? [1, 2, -1] : [-1, -2, 1]
+        let urls = offsets.compactMap { delta -> URL? in
+            let i = index + delta
+            return files.indices.contains(i) ? files[i] : nil
+        }
+        guard !urls.isEmpty else { return }
+        focusPrefetchTask = Task(priority: .utility) { [weak self] in
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            guard let self = self, !Task.isCancelled else { return }
+            for url in urls {
+                guard !Task.isCancelled, gen == self.selectionGeneration else { return }
+                let flip = RAWFormats.isRAW(url) ? DecodeService.rawFlip(for: url) : 0
+                _ = await self.focusService.focus(for: url, flip: flip)
+            }
         }
     }
 
@@ -1770,6 +1899,30 @@ final class AppState: ObservableObject {
         startPrefetch()
     }
 
+    /// Quality-first zoom frame for non-Bayer RAW: final 2560px Apple texture shown
+    /// immediately, then full RAW settles quietly (no embedded JPEG flash).
+    private func applyZoomGPUTexture(_ texture: GPURawTexture, url: URL) {
+        currentImage = nil
+        currentFitImage = nil
+        currentGPUImage = texture
+        currentGPUFitImage = nil
+        histogram = texture.histogram
+        imagePixelSize = texture.pixelSize
+        isLoading = false
+        showLoadingBadge = false
+        isRawApplied = true
+        rawFullURL = nil
+        fastPreviewActive = false
+        lastFramePresentedAt = CFAbsoluteTimeGetCurrent()
+        presentedFrameCount += 1
+        let w = Int(texture.pixelSize.width)
+        let h = Int(texture.pixelSize.height)
+        statusText = "\(w) × \(h) · RAW 色彩 · Apple RAW"
+        timingLog("apple zoom final \(url.lastPathComponent) \(Int((CFAbsoluteTimeGetCurrent() - selectionStartedAt) * 1000))ms \(w)x\(h)")
+        startPrefetch()
+        scheduleRawSettle(gen: selectionGeneration, url: url, delayMs: 260)
+    }
+
     /// Final fit frame for non-Bayer RAW, decoded by Apple Core Image RAW in the
     /// background and presented through the same CAMetalLayer path as Bayer RAW.
     private func applyFitGPUTexture(_ texture: GPURawTexture, url: URL, apple: Bool) {
@@ -1794,6 +1947,8 @@ final class AppState: ObservableObject {
         statusText = "\(w) × \(h) · RAW 色彩" + (apple ? " · Apple RAW" : "")
         timingLog("apple final \(url.lastPathComponent) \(Int(elapsedMs))ms \(w)x\(h)")
         if !viewer.isFit { ensureFullRawForCurrent() }
+        fullPrefetchTask?.cancel()
+        fullPrefetchTask = nil
         startPrefetch()
     }
 
@@ -1847,6 +2002,36 @@ final class AppState: ObservableObject {
         let h = Int(texture.pixelSize.height)
         statusText = "\(w) × \(h) · RAW 色彩"
         startPrefetch()
+        scheduleIdleFullPrefetch()
+    }
+
+    /// After a zoom frame settles, optionally warm only the next neighbor's full GPU RAW
+    /// texture after a 500ms dwell. Memory-aware (>=16GB RAM), Bayer-only, cancellable;
+    /// rapid navigation cancels it, and no deep full-texture prefetch is done.
+    private func scheduleIdleFullPrefetch() {
+        fullPrefetchTask?.cancel()
+        fullPrefetchTask = nil
+        guard rawMode, !viewer.isFit, AppConfigStore.shared.config.preferFinalNonBayer,
+              ProcessInfo.processInfo.physicalMemory >= 16 * 1024 * 1024 * 1024,
+              GPURawRenderer.shared.isAvailable,
+              let current = currentURL,
+              GPURawRenderer.shared.supports(current) else { return }
+        let direction = prefetchForward ? 1 : -1
+        let target = index + direction
+        guard files.indices.contains(target) else { return }
+        let nextURL = files[target]
+        guard GPURawRenderer.shared.supports(nextURL) else { return }
+        let gen = selectionGeneration
+        let epoch = selectionEpoch
+        let ev = Float(exposureEV), usm = usmEnabled, contrast = contrastGrade
+        fullPrefetchTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            guard !Task.isCancelled, let self = self else { return }
+            guard gen == self.selectionGeneration, !self.viewer.isFit, self.rawMode,
+                  self.currentURL?.path == current.path else { return }
+            _ = await self.decode.gpuTextureFull(for: nextURL, priority: .utility,
+                                                 exposureEV: ev, usmEnabled: usm, contrastGrade: contrast, epoch: epoch)
+        }
     }
 
     /// Full-size RAW render only for manual zoom (100% etc). At fit the display uses

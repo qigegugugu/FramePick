@@ -69,3 +69,25 @@ extension AppState {
         setTransferNotice("已恢复默认界面与设置（照片与 XMP 未改动）")
     }
 }
+
+extension AppState {
+    func togglePreferFinalNonBayer() {
+        var c = AppConfigStore.shared.config
+        c.preferFinalNonBayer.toggle()
+        _ = AppConfigStore.shared.replace(with: c)
+        objectWillChange.send()
+        setTransferNotice(c.preferFinalNonBayer ? "已开启高质量优先：RAF 等非 Bayer 跳过长占位，Bayer 稳定缩放直接等最终 full RAW；相邻非 Bayer 最终纹理后台预取" : "已关闭高质量优先：恢复预览占位/2560 zoom 预览后替换最终 RAW")
+    }
+}
+
+extension AppState {
+    var followFocusWhenZoomed: Bool { AppConfigStore.shared.config.followFocusWhenZoomed }
+
+    func toggleFollowFocusWhenZoomed() {
+        var c = AppConfigStore.shared.config
+        c.followFocusWhenZoomed.toggle()
+        _ = AppConfigStore.shared.replace(with: c)
+        objectWillChange.send()
+        setTransferNotice(c.followFocusWhenZoomed ? "已开启：放大状态下切图自动以对焦点为中心（无对焦点则保持原位置）" : "已关闭：放大状态下切图保持当前视口位置")
+    }
+}

@@ -29,6 +29,7 @@ struct FolderPickerView: View {
     @State private var showNewFolder = false
     @State private var newFolderName = ""
     @State private var errorText: String?
+    @FocusState private var newFolderFocused: Bool
 
     init(request: FolderPickerRequest, onCancel: @escaping () -> Void, onPick: @escaping (URL) -> Void) {
         self.request = request
@@ -207,7 +208,7 @@ struct FolderPickerView: View {
         .overlay {
             if showNewFolder {
                 promptCard(title: "新建文件夹", placeholder: "文件夹名称", text: $newFolderName,
-                           confirmTitle: "新建", onCancel: { showNewFolder = false },
+                           confirmTitle: "新建", focused: $newFolderFocused, onCancel: { showNewFolder = false },
                            onConfirm: {
                                guard let name = AppState.validManagedName(newFolderName) else {
                                    errorText = "名称无效：不能为空，也不能包含 / : 等字符"; return
@@ -230,6 +231,7 @@ struct FolderPickerView: View {
     }
 
     private func promptCard(title: String, placeholder: String, text: Binding<String>, confirmTitle: String,
+                            focused: FocusState<Bool>.Binding,
                             onCancel: @escaping () -> Void, onConfirm: @escaping () -> Void) -> some View {
         ZStack {
             Color.black.opacity(0.45).ignoresSafeArea()
@@ -238,6 +240,14 @@ struct FolderPickerView: View {
                 TextField(placeholder, text: text)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 300)
+                    .focused(focused)
+                    .onSubmit { onConfirm() }
+                    .task {
+                        // The overlay just appeared: make the name field first responder
+                        // so the user can type immediately without clicking it first.
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        focused.wrappedValue = true
+                    }
                 HStack {
                     Spacer()
                     Button("取消", action: onCancel)
@@ -278,6 +288,7 @@ struct FileManagerView: View {
     @State private var promptKind: ManagerPromptKind?
     @State private var promptText = ""
     @State private var promptError: String?
+    @FocusState private var promptFocused: Bool
     @State private var showTrashConfirm = false
     @State private var showPicker = false
     @State private var pickerMove = false
@@ -612,7 +623,12 @@ struct FileManagerView: View {
                 TextField(isCreate ? "文件夹名称" : "新名称", text: $promptText)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 320)
+                    .focused($promptFocused)
                     .onSubmit { commitPrompt(kind) }
+                    .task(id: String(describing: kind)) {
+                        try? await Task.sleep(nanoseconds: 80_000_000)
+                        promptFocused = true
+                    }
                 if let promptError = promptError {
                     Text(promptError).font(.system(size: 11)).foregroundStyle(Color(red: 1.0, green: 0.45, blue: 0.4))
                 }

@@ -1339,3 +1339,15 @@ XMP 星级/色标/拒绝+过滤；废纸篓删除+撤回；复制/移动留用�
 
 ### v0.42.4（62）：连拍扫描默认关闭
 - 原因：拍鸟/连拍是少数需求，默认开启会给普通用户额外负担/误操作担忧；AppConfig.enableBurstGrouping 默认 true→false；decodeIfPresent 旧 JSON 缺字段也 false；显式 true 配置仍保留。默认不扫描/不计算指纹；审阅入口禁用提示去配置开启。测试断言更新（默认/legacy false，显式 true roundtrip）；版本 0.42.4 (62)；备份 _backup/v0.42.3/。
+
+
+### 本地未发布优化（待上传）：操作观感与快捷键巡检
+- EV/对比 − 按钮扩大点击区域 26×24 + contentShape、字号 11、边界 disabled 变暗、help 提示；数值按钮 24 高。逻辑 −0.33/−1 原本正确，问题主要在 9pt 图标点击区。
+- 常见快捷键：Space/Shift+Space 下一/上一；[ ] EV ∓0.33；, . 对比 ±1；M USM；I EXIF；H 直方图；F 焦点；L 侧栏；T 胶片条；C 对比；保持在画布焦点且不拦输入框/⌘⌥⌃ 组合。
+- 新 ShortcutsView + 菜单「帮助 → 键盘快捷键…」⌘/，分类列出快捷键/鼠标/面板；README/使用说明已同步。
+- 25 XCTest 通过，build_app 本地通过；仍未 commit/push/发版。
+
+
+### 版本号整合 v2.0.0（内部构建 63）
+- 对外清理：GitHub Releases 只保留最初公开版（重命名 v1.0.0，原 v0.40.0）与当前 v2.0.0；删除 v0.41/v0.42.0–v0.42.4 的 Release 与标签。以后仅在大版本功能/结构更新时上传 Release 并更新外部版本；小调整只在本地累计、递增内部 CFBundleVersion，不单独发版。
+- 当前 Info.plist：CFBundleShortVersionString 2.0.0，CFBundleVersion 63；底栏 v2.0.0 (63)。打包 dist/FramePick-2.0.0-arm64.dmg。

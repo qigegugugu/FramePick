@@ -85,6 +85,13 @@ actor FocusService {
         }
     }
 
+    /// Non-mutating cache peek used when switching photos: if the neighbor's AF
+    /// metadata was prefetched, apply the focus-centered viewport together with the
+    /// first painted image instead of jumping after EXIF arrives.
+    func cachedFocus(for url: URL, flip: Int) -> FocusPoint? {
+        cache[url.path + "#\(flip)"] ?? nil
+    }
+
     func focus(for url: URL, flip: Int) async -> FocusPoint? {
         let key = url.path + "#\(flip)"
         if let hit = cache[key] { return hit }

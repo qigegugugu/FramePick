@@ -1,7 +1,7 @@
 # 帧择 FramePick 软件开发情况说明
 
 > 文档类型：软件开发状态 / 技术交接说明  
-> 当前版本：**v0.42.0 (58)**  
+> 当前版本：**v2.0.0 (63)**  
 > 更新日期：2026-12-20  
 > 工程目录：`mac-bird-cull`（历史名，保留）  
 > 应用产物：`build/FramePick.app`（约 26 MB，含内置 ExifTool）  
@@ -807,3 +807,12 @@ open build/FramePick.app --args "/Volumes/<external>/<user-folder>"
 - 大多数用户不是拍鸟/连拍用户；将 `AppConfig.enableBurstGrouping` 默认从 `true` 改为 **`false`**，旧 JSON 缺字段也默认 false；用户显式导出的 true 仍保留（配置菜单手动开关）。
 - 默认启动不扫描连拍、不计算指纹；“照片 → 连拍分组审阅…”在未开启时禁用并提示去「配置」菜单开启 `启用连拍分组（EXIF + 相似度）`。开启后仍为 v0.42.3 的可信检测/上限 500/阈值 0.75/人工确认/撤销行为。
 - 单测默认断言更新为 false（legacy/默认均 false；显式配置 true 仍可 roundtrip）；版本 **0.42.4 (62)**，打包 GitHub Release；备份 `_backup/v0.42.3/`。
+
+
+---
+
+## 19. v2.0.0 大版本整合（GitHub 版本清理）
+
+- 对外版本策略：GitHub Releases 仅保留大版本。最初公开版原 v0.40.0 重命名为 **v1.0.0**（保留原 DMG 资产与历史构建）；本轮本地累积的全部优化整合为 **v2.0.0**（内部构建 63）；v0.41.0、v0.42.0–v0.42.4 的 Release 与标签清理。以后小调整只在本地累计并递增内部 CFBundleVersion，不单独上传 Release；只有功能/结构达到新的大版本时再上传并更新外部版本号。
+- v2.0.0 包含：DxO PureRAW 原文件/副本交接、可选可信连拍分组（默认关闭，500 张，阈值 0.75，人工确认+撤销）、界面设置持久化/恢复默认、更新检查、RAF 高质量优先直出/预取、Bayer 稳定 zoom 直出 full/空闲 full 预取、放大切图跟随对焦点（预取+首个绘制同帧定位，无迟到跳动）、对比模式按原图比例缩放/鼠标拖动与双指平移修复、EV/对比按钮扩大与边界反馈、新建文件夹自动聚焦、常用快捷键与 ⌘/ 快捷键说明。
+- 版本：Info.plist 2.0.0 / 63；底栏 v2.0.0 (63)。测试：25 XCTest 通过、build_app/package_release 通过。DMG `dist/FramePick-2.0.0-arm64.dmg`（ad-hoc 未公证）。

@@ -67,11 +67,23 @@ struct PhotoCanvasView: NSViewRepresentable {
     let pixelSize: CGSize
     let selectionID: Int
     let resetToken: Int
+    let focusPoint: FocusPoint?
+    let followFocus: Bool
+    let compareActive: Bool
     let controller: ViewerController
     let onStep: (Int, Bool) -> Void
     let onRate: (Int) -> Void
     let onMarkKey: (String) -> Bool
     let onEscape: () -> Bool
+    let onExposure: (Double) -> Void
+    let onContrast: (Int) -> Void
+    let onToggleEXIF: () -> Void
+    let onToggleHistogram: () -> Void
+    let onToggleFocus: () -> Void
+    let onToggleSidebar: () -> Void
+    let onToggleFilmstrip: () -> Void
+    let onToggleUSM: () -> Void
+    let onToggleCompare: () -> Void
 
     func makeNSView(context: Context) -> PhotoNSView {
         let view = PhotoNSView(frame: .zero)
@@ -79,6 +91,15 @@ struct PhotoCanvasView: NSViewRepresentable {
         view.onRate = onRate
         view.onMarkKey = onMarkKey
         view.onEscape = onEscape
+        view.onExposure = onExposure
+        view.onContrast = onContrast
+        view.onToggleEXIF = onToggleEXIF
+        view.onToggleHistogram = onToggleHistogram
+        view.onToggleFocus = onToggleFocus
+        view.onToggleSidebar = onToggleSidebar
+        view.onToggleFilmstrip = onToggleFilmstrip
+        view.onToggleUSM = onToggleUSM
+        view.onToggleCompare = onToggleCompare
         controller.attach(view)
         return view
     }
@@ -88,9 +109,20 @@ struct PhotoCanvasView: NSViewRepresentable {
         nsView.onRate = onRate
         nsView.onMarkKey = onMarkKey
         nsView.onEscape = onEscape
+        nsView.onExposure = onExposure
+        nsView.onContrast = onContrast
+        nsView.onToggleEXIF = onToggleEXIF
+        nsView.onToggleHistogram = onToggleHistogram
+        nsView.onToggleFocus = onToggleFocus
+        nsView.onToggleSidebar = onToggleSidebar
+        nsView.onToggleFilmstrip = onToggleFilmstrip
+        nsView.onToggleUSM = onToggleUSM
+        nsView.onToggleCompare = onToggleCompare
+        nsView.isCompareActive = compareActive
         controller.attach(nsView)
         nsView.setImage(image, fitImage: fitImage, gpuImage: gpuImage, gpuFitImage: gpuFitImage, clipMode: clipMode, focusMode: focusMode,
-                        pixelSize: pixelSize, selectionID: selectionID, resetToken: resetToken)
+                        pixelSize: pixelSize, selectionID: selectionID, resetToken: resetToken,
+                        focusPoint: focusPoint, followFocus: followFocus)
     }
 }
 
@@ -113,6 +145,9 @@ final class PhotoNSView: NSView {
     private var hasCenter = false
     private var lastResetToken = Int.min
     private var lastSelectionID = Int.min
+    private var focusFollowSelectionID = Int.min
+    private var followFocus: Bool = true
+    private var focusPoint: FocusPoint?
 
     private var keyMonitor: Any?
     private var scrollAccumulator: CGFloat = 0
@@ -139,6 +174,16 @@ final class PhotoNSView: NSView {
     var onRate: ((Int) -> Void)?
     var onMarkKey: ((String) -> Bool)?
     var onEscape: (() -> Bool)?
+    var onExposure: ((Double) -> Void)?
+    var onContrast: ((Int) -> Void)?
+    var onToggleEXIF: (() -> Void)?
+    var onToggleHistogram: (() -> Void)?
+    var onToggleFocus: (() -> Void)?
+    var onToggleSidebar: (() -> Void)?
+    var onToggleFilmstrip: (() -> Void)?
+    var onToggleUSM: (() -> Void)?
+    var onToggleCompare: (() -> Void)?
+    var isCompareActive: Bool = false
     var onZoomChanged: ((String, Bool, Bool) -> Void)?
     var onFitImageRectChanged: ((CGRect) -> Void)?
     var onFullImageRectChanged: ((CGRect) -> Void)?
@@ -224,7 +269,7 @@ final class PhotoNSView: NSView {
 
     // MARK: - Incoming state
 
-    func setImage(_ newImage: CGImage?, fitImage newFit: CGImage?, gpuImage newGPU: GPURawTexture?, gpuFitImage newGPUFit: GPURawTexture?, clipMode newClip: Int = 0, focusMode newFocus: Int = 0, pixelSize newPixelSize: CGSize, selectionID newSelectionID: Int, resetToken: Int) {
+    func setImage(_ newImage: CGImage?, fitImage newFit: CGImage?, gpuImage newGPU: GPURawTexture?, gpuFitImage newGPUFit: GPURawTexture?, clipMode newClip: Int = 0, focusMode newFocus: Int = 0, pixelSize newPixelSize: CGSize, selectionID newSelectionID: Int, resetToken: Int, focusPoint newFocusPoint: FocusPoint? = nil, followFocus newFollowFocus: Bool = true) {
         let oldDisplay = layerImage
         let selectionChanged = newSelectionID != lastSelectionID
         if resetToken != lastResetToken {
@@ -240,6 +285,8 @@ final class PhotoNSView: NSView {
         clipMode = newClip
         focusMode = newFocus
         pixelSize = newPixelSize
+        followFocus = newFollowFocus
+        focusPoint = newFocusPoint
         lastSelectionID = newSelectionID
 
         if hasValidSize {
@@ -258,9 +305,30 @@ final class PhotoNSView: NSView {
             manualRatio = nil
             hasCenter = false
         }
+        var focusFollowed = false
+        if selectionChanged {
+            focusFollowSelectionID = Int.min
+            if hasValidSize, manualRatio != nil, followFocus {
+                // Decide the viewport BEFORE painting the new photo:
+                // - prefetched/cached AF point is already available -> center on it;
+                // - not available yet -> center the image (never jump when EXIF arrives).
+                // Once painted we never auto-recenter this selection; manual panning stays.
+                if let fp = focusPoint {
+                    center = CGPoint(x: fp.centerX * pixelSize.width, y: fp.centerY * pixelSize.height)
+                } else {
+                    center = CGPoint(x: pixelSize.width / 2, y: pixelSize.height / 2)
+                }
+                hasCenter = true
+                focusFollowSelectionID = lastSelectionID
+                clampCenter()
+                focusFollowed = true
+            }
+        }
         let newDisplay: CGImage? = (manualRatio != nil) ? (image ?? fitImage) : (fitImage ?? image)
         if selectionChanged {
             updateImageLayer(crossfadeFrom: nil, keepTransition: false)
+        } else if focusFollowed {
+            updateImageLayer()
         } else if let old = oldDisplay, let new = newDisplay, old !== new {
             // Same photo upgraded (preview→RAW half or full RAW): dissolve the old
             // colours into the new render instead of an abrupt JPEG→RAW flash.
@@ -551,6 +619,16 @@ final class PhotoNSView: NSView {
             let blocked = event.modifierFlags.intersection([.command, .control, .option])
             guard blocked.isEmpty else { return event }
             if event.keyCode == 53, self.onEscape?() == true { return nil }
+            if self.isCompareActive {
+                // Compare overlay owns zoom keys while open; don't zoom the hidden
+                // background canvas behind it.
+                let c = event.charactersIgnoringModifiers?.lowercased() ?? ""
+                if ["=", "+", "-", "_"].contains(c) { return event }
+            }
+            if event.keyCode == 49 { // Space = next, Shift+Space = previous
+                self.onStep?(event.modifierFlags.contains(.shift) ? -1 : 1, event.isARepeat)
+                return nil
+            }
 
             switch event.keyCode {
             case 123, 126: // left, up
@@ -571,6 +649,17 @@ final class PhotoNSView: NSView {
                     case "-", "_":
                         self.zoomOut()
                         return nil
+                    case "[": self.onExposure?(-0.33); return nil
+                    case "]": self.onExposure?(0.33); return nil
+                    case ",": self.onContrast?(-1); return nil
+                    case ".": self.onContrast?(1); return nil
+                    case "i": self.onToggleEXIF?(); return nil
+                    case "h": self.onToggleHistogram?(); return nil
+                    case "f": self.onToggleFocus?(); return nil
+                    case "l": self.onToggleSidebar?(); return nil
+                    case "t": self.onToggleFilmstrip?(); return nil
+                    case "m": self.onToggleUSM?(); return nil
+                    case "c": self.onToggleCompare?(); return nil
                     default:
                         if self.onMarkKey?(chars) == true { return nil }
                         // 0–5 = star rating (0 clears); zoom lives on Z / + / − / toolbar.

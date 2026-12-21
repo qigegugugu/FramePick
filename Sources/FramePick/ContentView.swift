@@ -82,6 +82,9 @@ struct ContentView: View {
             BurstReviewView(onClose: { state.showBurstReview = false })
                 .environmentObject(state)
         }
+        .sheet(isPresented: $state.showShortcuts) {
+            ShortcutsView(onClose: { state.showShortcuts = false })
+        }
         .sheet(item: $folderPickerRequest) { request in
             FolderPickerView(
                 request: request,
@@ -118,6 +121,9 @@ struct ContentView: View {
                         pixelSize: state.imagePixelSize,
                         selectionID: state.selectionID,
                         resetToken: state.resetToken,
+                        focusPoint: state.focusPoint,
+                        followFocus: state.followFocusWhenZoomed,
+                        compareActive: state.compareEnabled,
                         controller: state.viewer,
                         onStep: { delta, isRepeat in state.step(delta, isRepeat: isRepeat) },
                         onRate: { state.setRating($0) },
@@ -125,7 +131,16 @@ struct ContentView: View {
                         onEscape: {
                             if state.compareEnabled { state.closeCompare(); return true }
                             return false
-                        }
+                        },
+                        onExposure: { state.adjustExposure($0) },
+                        onContrast: { state.adjustContrast($0) },
+                        onToggleEXIF: { state.showExif.toggle() },
+                        onToggleHistogram: { state.showHistogram.toggle() },
+                        onToggleFocus: { state.showFocusPoint.toggle() },
+                        onToggleSidebar: { state.showSidebar.toggle() },
+                        onToggleFilmstrip: { state.showFilmstrip.toggle() },
+                        onToggleUSM: { state.toggleUSM() },
+                        onToggleCompare: { state.toggleCompare() }
                     )
                     // Never cover a frame that is still visible while the next one
                     // decodes; only the very first load of a folder may show the badge.
@@ -428,46 +443,68 @@ struct ContentView: View {
 
             Spacer()
 
-            HStack(spacing: 3) {
+            HStack(spacing: 0) {
                 Button(action: { state.adjustExposure(-0.33) }) {
-                    Image(systemName: "minus").font(.system(size: 9, weight: .semibold))
+                    Image(systemName: "minus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 26, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.white.opacity(0.55))
+                .disabled(state.exposureEV <= -3.0)
+                .foregroundStyle(.white.opacity(state.exposureEV <= -3.0 ? 0.2 : 0.72))
+                .help("EV −0.33（仅显示；不改写照片）")
                 Button(action: { state.resetExposure() }) {
                     Text(String(format: "EV %+.2f", state.exposureEV))
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(state.exposureEV == 0 ? Color.white.opacity(0.42) : Color.white.opacity(0.88))
-                        .frame(width: 62)
+                        .frame(width: 62, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("点击恢复 0 EV；曝光仅影响预览，不改写照片")
                 Button(action: { state.adjustExposure(0.33) }) {
-                    Image(systemName: "plus").font(.system(size: 9, weight: .semibold))
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 26, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.white.opacity(0.55))
+                .disabled(state.exposureEV >= 3.0)
+                .foregroundStyle(.white.opacity(state.exposureEV >= 3.0 ? 0.2 : 0.72))
+                .help("EV +0.33（仅显示；不改写照片）")
             }
 
-            HStack(spacing: 3) {
+            HStack(spacing: 0) {
                 Button(action: { state.adjustContrast(-1) }) {
-                    Image(systemName: "minus").font(.system(size: 9, weight: .semibold))
+                    Image(systemName: "minus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 26, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.white.opacity(0.55))
+                .disabled(state.contrastGrade <= -5)
+                .foregroundStyle(.white.opacity(state.contrastGrade <= -5 ? 0.2 : 0.72))
+                .help("降低对比度（−1 档，仅显示）")
                 Button(action: { state.resetContrast() }) {
                     Text("对比 \(state.contrastGrade >= 0 ? "+" : "")\(state.contrastGrade)")
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(state.contrastGrade == 0 ? Color.white.opacity(0.42) : Color.white.opacity(0.88))
-                        .frame(width: 50)
+                        .frame(width: 50, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("FRV 风格对比度档位 -5…+5；点击恢复 0")
                 Button(action: { state.adjustContrast(1) }) {
-                    Image(systemName: "plus").font(.system(size: 9, weight: .semibold))
+                    Image(systemName: "plus")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 26, height: 24)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.white.opacity(0.55))
+                .disabled(state.contrastGrade >= 5)
+                .foregroundStyle(.white.opacity(state.contrastGrade >= 5 ? 0.2 : 0.72))
+                .help("提高对比度（+1 档，仅显示）")
             }
 
             Button(action: state.toggleUSM) {
@@ -812,7 +849,7 @@ struct ContentView: View {
 
             Spacer()
 
-            Text("v0.42.4 · \(AppState.librawVersion)")
+            Text("v2.0.0 (63) · \(AppState.librawVersion)")
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.22))
                 .padding(.bottom, 16)

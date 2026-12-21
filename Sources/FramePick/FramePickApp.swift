@@ -86,6 +86,10 @@ struct FramePickApp: App {
                 Divider()
                 Button("在 Finder 中显示 DxO PureRAW 副本目录") { state.revealPureRawCopyDirectory() }
             }
+            CommandGroup(replacing: .help) {
+                Button("键盘快捷键…") { state.showShortcuts = true }
+                    .keyboardShortcut("/", modifiers: .command)
+            }
             CommandMenu("配置") {
                 Button(AppConfigStore.shared.config.enableBurstGrouping ? "✓ 启用连拍分组（EXIF + 相似度）" : "启用连拍分组（EXIF + 相似度）") {
                     state.toggleBurstGrouping()
@@ -94,6 +98,12 @@ struct FramePickApp: App {
                     state.toggleAutoCheckUpdates()
                 }
                 Button("检查更新…") { state.checkForUpdates() }
+                Button(AppConfigStore.shared.config.preferFinalNonBayer ? "✓ 高质量优先（直出最终 RAW，无占位/低清中间图）" : "高质量优先（直出最终 RAW，无占位/低清中间图）") {
+                    state.togglePreferFinalNonBayer()
+                }
+                Button(AppConfigStore.shared.config.followFocusWhenZoomed ? "✓ 放大切图跟随对焦点" : "放大切图跟随对焦点") {
+                    state.toggleFollowFocusWhenZoomed()
+                }
                 Divider()
                 Button("恢复默认界面与设置…") { state.resetInterfaceAndSettingsToDefaults() }
                 Divider()

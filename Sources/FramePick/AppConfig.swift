@@ -57,6 +57,14 @@ struct AppConfig: Codable, Equatable, Sendable {
     var showFilmstrip: Bool = true
     var usmEnabled: Bool = true
     var focusPeakingMode: Int = 0
+    /// v0.43 FRV-like quality-first: RAF/other non-Bayer fit & zoom show final Apple
+    /// RAW directly (no camera-JPEG placeholder) and prefetch neighbor final textures;
+    /// calm Bayer zoom also requests full GPU RAW directly instead of a 2560px preview.
+    /// Linear DNG keeps its fast placeholder because final rendering is ~5s.
+    var preferFinalNonBayer: Bool = true
+    /// v0.43: when zoomed, switching photos centers the viewport on the new photo's
+    /// focus point (falls back to previous center if no AF metadata).
+    var followFocusWhenZoomed: Bool = true
     // v0.42 trusted burst grouping (EXIF capture time + similarity) toggle.
     var enableBurstGrouping: Bool = false // opt-in: most users are not bird/burst shooters
     /// Hard safety cap for one burst group (A1 20–30 fps bird bursts can be 100+ frames).
@@ -78,7 +86,7 @@ struct AppConfig: Codable, Equatable, Sendable {
         case schemaVersion, defaultRatingFilter, defaultFlagFilter, defaultColorFilter
         case cacheMode, cacheDirectory, exifToolStrategy, windowWidth, windowHeight
         case showApproxFocusGrid, firstApproxFocusNoticeShown, pureRawCopyDirectory
-        case showHistogram, showExif, showFocusPoint, showSidebar, showFilmstrip, usmEnabled, focusPeakingMode
+        case showHistogram, showExif, showFocusPoint, showSidebar, showFilmstrip, usmEnabled, focusPeakingMode, preferFinalNonBayer, followFocusWhenZoomed
         case enableBurstGrouping, autoCheckUpdates, burstMaxSize
     }
 
@@ -285,6 +293,8 @@ extension AppConfig {
         showFilmstrip = try c.decodeIfPresent(Bool.self, forKey: .showFilmstrip) ?? true
         usmEnabled = try c.decodeIfPresent(Bool.self, forKey: .usmEnabled) ?? true
         focusPeakingMode = try c.decodeIfPresent(Int.self, forKey: .focusPeakingMode) ?? 0
+        preferFinalNonBayer = try c.decodeIfPresent(Bool.self, forKey: .preferFinalNonBayer) ?? true
+        followFocusWhenZoomed = try c.decodeIfPresent(Bool.self, forKey: .followFocusWhenZoomed) ?? true
         enableBurstGrouping = try c.decodeIfPresent(Bool.self, forKey: .enableBurstGrouping) ?? false
         burstMaxSize = try c.decodeIfPresent(Int.self, forKey: .burstMaxSize) ?? 500
         autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
