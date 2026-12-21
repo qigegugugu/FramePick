@@ -576,20 +576,20 @@ final class FramePickTests: XCTestCase {
         let d = AppConfig()
         XCTAssertTrue(d.showHistogram); XCTAssertTrue(d.showExif); XCTAssertTrue(d.showFocusPoint)
         XCTAssertTrue(d.showSidebar); XCTAssertTrue(d.showFilmstrip); XCTAssertTrue(d.usmEnabled)
-        XCTAssertEqual(d.focusPeakingMode, 0); XCTAssertFalse(d.enableBurstGrouping); XCTAssertFalse(d.autoCheckUpdates)
+        XCTAssertEqual(d.focusPeakingMode, 0); XCTAssertFalse(d.enableBurstGrouping); XCTAssertTrue(d.autoCheckUpdates)
         XCTAssertTrue(d.followFocusWhenZoomed)
         var c = d
         c.showHistogram = false; c.showExif = false; c.showFocusPoint = false; c.showSidebar = false
         c.showFilmstrip = false; c.usmEnabled = false; c.focusPeakingMode = 3
-        c.enableBurstGrouping = false; c.autoCheckUpdates = true; c.followFocusWhenZoomed = false
+        c.enableBurstGrouping = false; c.autoCheckUpdates = false; c.followFocusWhenZoomed = false
         let round = try AppConfigStore.decodeForImport(JSONEncoder().encode(c))
         XCTAssertFalse(round.showHistogram); XCTAssertFalse(round.showExif); XCTAssertFalse(round.showFocusPoint)
         XCTAssertFalse(round.showSidebar); XCTAssertFalse(round.showFilmstrip); XCTAssertFalse(round.usmEnabled)
-        XCTAssertEqual(round.focusPeakingMode, 3); XCTAssertFalse(round.enableBurstGrouping); XCTAssertTrue(round.autoCheckUpdates)
+        XCTAssertEqual(round.focusPeakingMode, 3); XCTAssertFalse(round.enableBurstGrouping); XCTAssertFalse(round.autoCheckUpdates)
         XCTAssertFalse(round.followFocusWhenZoomed)
         let legacy = "{\"schemaVersion\":1,\"defaultRatingFilter\":2,\"cacheMode\":\"memoryOnly\",\"exifToolStrategy\":\"bundledFirst\"}"
         let old = try AppConfigStore.decodeForImport(Data(legacy.utf8))
-        XCTAssertFalse(old.enableBurstGrouping); XCTAssertTrue(old.showHistogram); XCTAssertFalse(old.autoCheckUpdates)
+        XCTAssertFalse(old.enableBurstGrouping); XCTAssertTrue(old.showHistogram); XCTAssertTrue(old.autoCheckUpdates)
         XCTAssertTrue(old.followFocusWhenZoomed)
         var clamped = c; clamped.focusPeakingMode = 99
         XCTAssertEqual(clamped.normalized().focusPeakingMode, 3)
