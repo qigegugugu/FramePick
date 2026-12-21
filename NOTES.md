@@ -1335,3 +1335,7 @@ XMP 星级/色标/拒绝+过滤；废纸篓删除+撤回；复制/移动留用�
 
 ### v0.42.3（61）：连拍指纹快速路径
 - BurstDetector.fastFingerprint：ImageIO embedded 64px thumbnail 指纹并行，不占 LibRaw mutex；detect 并发优先 fast，失败回退 ThumbnailService(64px)。真实 OM 样本：lianpai5 224 张 7.16→3.34s（热）；lianpai6 冷启动 9.09s（波动变慢）、lianpai8 1.70s（波动）；分组结果不变（1组 224/81/64，sim 0.95/0.86/0.92）。25 tests；版本 0.42.3；备份 _backup/v0.42.2/；仍需可取消扫描/大目录等待 UX 改进。
+
+
+### v0.42.4（62）：连拍扫描默认关闭
+- 原因：拍鸟/连拍是少数需求，默认开启会给普通用户额外负担/误操作担忧；AppConfig.enableBurstGrouping 默认 true→false；decodeIfPresent 旧 JSON 缺字段也 false；显式 true 配置仍保留。默认不扫描/不计算指纹；审阅入口禁用提示去配置开启。测试断言更新（默认/legacy false，显式 true roundtrip）；版本 0.42.4 (62)；备份 _backup/v0.42.3/。

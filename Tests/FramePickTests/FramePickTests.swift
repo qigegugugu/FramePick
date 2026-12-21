@@ -576,7 +576,7 @@ final class FramePickTests: XCTestCase {
         let d = AppConfig()
         XCTAssertTrue(d.showHistogram); XCTAssertTrue(d.showExif); XCTAssertTrue(d.showFocusPoint)
         XCTAssertTrue(d.showSidebar); XCTAssertTrue(d.showFilmstrip); XCTAssertTrue(d.usmEnabled)
-        XCTAssertEqual(d.focusPeakingMode, 0); XCTAssertTrue(d.enableBurstGrouping); XCTAssertFalse(d.autoCheckUpdates)
+        XCTAssertEqual(d.focusPeakingMode, 0); XCTAssertFalse(d.enableBurstGrouping); XCTAssertFalse(d.autoCheckUpdates)
         var c = d
         c.showHistogram = false; c.showExif = false; c.showFocusPoint = false; c.showSidebar = false
         c.showFilmstrip = false; c.usmEnabled = false; c.focusPeakingMode = 3
@@ -587,7 +587,7 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(round.focusPeakingMode, 3); XCTAssertFalse(round.enableBurstGrouping); XCTAssertTrue(round.autoCheckUpdates)
         let legacy = "{\"schemaVersion\":1,\"defaultRatingFilter\":2,\"cacheMode\":\"memoryOnly\",\"exifToolStrategy\":\"bundledFirst\"}"
         let old = try AppConfigStore.decodeForImport(Data(legacy.utf8))
-        XCTAssertTrue(old.enableBurstGrouping); XCTAssertTrue(old.showHistogram); XCTAssertFalse(old.autoCheckUpdates)
+        XCTAssertFalse(old.enableBurstGrouping); XCTAssertTrue(old.showHistogram); XCTAssertFalse(old.autoCheckUpdates)
         var clamped = c; clamped.focusPeakingMode = 99
         XCTAssertEqual(clamped.normalized().focusPeakingMode, 3)
     }

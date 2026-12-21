@@ -800,3 +800,10 @@ open build/FramePick.app --args "/Volumes/<external>/<user-folder>"
 - 真实 OM 复核后新增 `BurstDetector.fastFingerprint(for:)`：只用 ImageIO 嵌入 64px 缩略图 + 指纹，不进入 LibRaw 全局预览锁；`detect` 并发 task group 优先用该路径，失败才回退 ThumbnailService（LibRaw，最多 2 并发）。无文件修改/无 XMP 写入；分组阈值仍 0.75，lianpai6/8 结果不变（均 1 组）。
 - 回测（真实 KIOXIA OM 样本，冷/热缓存有波动）：lianpai5 224 张 7.16s→3.34s（同一轮热缓存）；lianpai6 冷启动 9.09s（比之前 1.38s 慢，首次外接盘随机读/ImageIO 冷路径），lianpai8 1.70s（之前 0.80s）；结果分组一致、平均相似度一致（0.86/0.92/0.95）。因此快速路径并非所有场景都更快，保留缩略图回退；基础使用仍需后台可取消扫描（当前只有 sheet 进度，未实现取消按钮）与巨大的 4830 张目录分钟级等待预期。
 - 25 tests 通过；版本 0.42.3 (61)；README/使用说明维持 0.75 阈值说明；备份 _backup/v0.42.2/。
+
+
+### 18.9 v0.42.4：连拍扫描默认关闭（opt-in）
+
+- 大多数用户不是拍鸟/连拍用户；将 `AppConfig.enableBurstGrouping` 默认从 `true` 改为 **`false`**，旧 JSON 缺字段也默认 false；用户显式导出的 true 仍保留（配置菜单手动开关）。
+- 默认启动不扫描连拍、不计算指纹；“照片 → 连拍分组审阅…”在未开启时禁用并提示去「配置」菜单开启 `启用连拍分组（EXIF + 相似度）`。开启后仍为 v0.42.3 的可信检测/上限 500/阈值 0.75/人工确认/撤销行为。
+- 单测默认断言更新为 false（legacy/默认均 false；显式配置 true 仍可 roundtrip）；版本 **0.42.4 (62)**，打包 GitHub Release；备份 `_backup/v0.42.3/`。

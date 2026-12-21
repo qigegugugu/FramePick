@@ -58,7 +58,7 @@ struct AppConfig: Codable, Equatable, Sendable {
     var usmEnabled: Bool = true
     var focusPeakingMode: Int = 0
     // v0.42 trusted burst grouping (EXIF capture time + similarity) toggle.
-    var enableBurstGrouping: Bool = true
+    var enableBurstGrouping: Bool = false // opt-in: most users are not bird/burst shooters
     /// Hard safety cap for one burst group (A1 20–30 fps bird bursts can be 100+ frames).
     var burstMaxSize: Int = 500
     // v0.42 optional launch-time GitHub release check (manual check is always available).
@@ -285,7 +285,7 @@ extension AppConfig {
         showFilmstrip = try c.decodeIfPresent(Bool.self, forKey: .showFilmstrip) ?? true
         usmEnabled = try c.decodeIfPresent(Bool.self, forKey: .usmEnabled) ?? true
         focusPeakingMode = try c.decodeIfPresent(Int.self, forKey: .focusPeakingMode) ?? 0
-        enableBurstGrouping = try c.decodeIfPresent(Bool.self, forKey: .enableBurstGrouping) ?? true
+        enableBurstGrouping = try c.decodeIfPresent(Bool.self, forKey: .enableBurstGrouping) ?? false
         burstMaxSize = try c.decodeIfPresent(Int.self, forKey: .burstMaxSize) ?? 500
         autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
     }
