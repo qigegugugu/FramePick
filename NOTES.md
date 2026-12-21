@@ -1348,6 +1348,10 @@ XMP 星级/色标/拒绝+过滤；废纸篓删除+撤回；复制/移动留用�
 - 25 XCTest 通过，build_app 本地通过；仍未 commit/push/发版。
 
 
-### 版本号整合 v2.0.0（内部构建 63）
-- 对外清理：GitHub Releases 只保留最初公开版（重命名 v1.0.0，原 v0.40.0）与当前 v2.0.0；删除 v0.41/v0.42.0–v0.42.4 的 Release 与标签。以后仅在大版本功能/结构更新时上传 Release 并更新外部版本；小调整只在本地累计、递增内部 CFBundleVersion，不单独发版。
-- 当前 Info.plist：CFBundleShortVersionString 2.0.0，CFBundleVersion 63；底栏 v2.0.0 (63)。打包 dist/FramePick-2.0.0-arm64.dmg。
+### 版本号整合 v1.0.1（内部构建 64）
+- 对外清理：GitHub Releases 只保留最初公开版（重命名 v1.0.0，原 v0.40.0）与当前 v1.0.1；删除 v0.41/v0.42.0–v0.42.4 的 Release 与标签。以后仅在大版本功能/结构更新时上传 Release 并更新外部版本；小调整只在本地累计、递增内部 CFBundleVersion，不单独发版。
+- 当前 Info.plist：CFBundleShortVersionString 1.0.1，CFBundleVersion 64；底栏 v1.0.1 (64)。打包 dist/FramePick-1.0.1-arm64.dmg。
+
+
+### 版本号修正：v2.0.0 → v1.0.1
+- 维护者确认允许 1.0.x 小版本：本次整合版外部版本定为 **v1.0.1**，内部构建 **64**；GitHub 原 v2.0.0 Release 重命名为 v1.0.1 并替换 DMG 资产，最初公开版仍为 v1.0.0。策略：有明确价值的批次可发 1.0.x；极小调整只累计内部构建号，不单独发版、不随意 bump 外部版本。
