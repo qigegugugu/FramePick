@@ -1,6 +1,6 @@
 # 帧择 FramePick 使用说明
 
-> 版本：**v0.40.0 (56)** · 更新：2026-12-21 · 平台：macOS 14 及以上
+> 版本：**v0.41.0 (57)** · 更新：2026-12-21 · 平台：macOS 14 及以上
 
 ![帧择 FramePick](logo.png)
 
@@ -481,7 +481,7 @@
 
 ## 15. 版本、运行环境与重建
 
-- **当前版本**：v0.40.0 (56) · 2026-12-21
+- **当前版本**：v0.41.0 (57) · 2026-12-21
 - **运行环境**：macOS 14+，Apple Silicon（当前构建为 arm64），Metal GPU；依赖本机 Homebrew 的 `libraw`。
 - **可选依赖**：`exiftool`，仅用于相机对焦点回显；没有不影响看图/选片/文件管理。
 - **应用位置**：`build/FramePick.app`
@@ -523,3 +523,13 @@ v0.40.0 是自用版结构收尾最后一轮：核心看图/选片/XMP/文件管
 ## 安装（GitHub Releases，v0.40.0）
 
 下载 `FramePick-0.40.0-arm64.dmg` → 打开 → 把 `FramePick.app` 拖到「应用程序」。要求 macOS 14+ / Apple Silicon；已内置 LibRaw 等动态库和 ExifTool 资源，不依赖 Homebrew。当前开源源码构建的 DMG 默认是 **ad-hoc 签名**，别人 Mac 首次打开可能需在「隐私与安全性」中选择「仍要打开」；正式无提示安装需维护者用 Developer ID 签名并公证（见 README / 开发说明 §16.6）。只写同名 XMP sidecar，不写 RAW；使用前建议备份照片或先在测试副本上操作。
+
+
+## 对接 DxO PureRAW（v0.41.0）
+
+- **发送入口**：在胶片条缩略图上右键 →「发送到 DxO PureRAW」选择 **原文件** 或 **副本（原片不动）**；或在菜单栏「照片」→「发送到 DxO PureRAW」发送当前照片 / 所有保留（按 `P` 标记的 Pick）。
+- **原文件**：FramePick 只把原 RAW 路径列表交给已安装的 DxO PureRAW（通过 macOS 打开文件机制），不会复制 RAW、不会修改 RAW、不会写 XMP、不会自动移动/删除。
+- **副本**：FramePick 先把选中的支持 RAW 复制到 `~/Pictures/FramePick Handoff/handoff-<日期>-<ID>/`（只复制 RAW，不复制 XMP；原片完全不动），再把副本交给 PureRAW；可用配置 JSON 的 `pureRawCopyDirectory` 改变根目录，「配置」菜单可在 Finder 显示该目录。副本不会自动删除，请定期清理。
+- FramePick 只负责打开 PureRAW 并载入文件列表；**PureRAW 仍需你在其窗口中确认设置并点击处理**（DxO 未提供公开的自动触发批处理接口）。若未安装 PureRAW 6+，会提示未找到应用。
+- 不在 FramePick 中调用/捆绑 DxO 引擎；PureRAW 生成的 DNG/JPEG 由 PureRAW 自己管理，FramePick 不会改写其输出或自动复制 XMP 标记。
+- 自动跳过 XMP sidecar、不存在的文件及 PureRAW 不支持的格式并提示；可用环境变量 `FRAMEPICK_PURERAW_APP` 指向指定 PureRAW `.app`。

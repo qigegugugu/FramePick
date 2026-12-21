@@ -1295,3 +1295,15 @@ XMP 星级/色标/拒绝+过滤；废纸篓删除+撤回；复制/移动留用�
 - 新 LICENSE(MIT)/THIRD_PARTY_NOTICES.md/LICENSES（LibRaw LGPL/CDDL、libomp、jpeg-turbo、little-cms2）；app 内随附。
 - 隐私/可移植：脚本去掉 维护者固定 Python 路径，改为 FRAMEPICK_PYTHON/command -v python3；公开文档/脚本脱敏个人路径和外部卷名/相册文件夹名；.gitignore 排除 build/.build/dist/_backup/样片/日志/配置。测试夹具仍不随仓库分发。
 - README 加 GitHub Releases 安装、DMG、自包含说明、ad-hoc Gatekeeper 提示、源码构建前提和可选样片说明；开发说明 §16.6 记录。git 本地初始化并提交（不配置 remote、不推送）。
+
+
+## 2026-12-21 v0.41.0（按需维护增量）：DxO PureRAW 交接 + 缩略图右键菜单收敛
+
+- 新 PureRawHandoff（DxOPureRawHandoff.swift）：findApplication（FRAMEPICK_PURERAW_APP / com.dxo-labs.PureRAWv7…v2.standalone / /Applications 扫描）；supportedExtensions 从目标 app Info.plist 读取并回退内置 RAW 列表（arw/raf/nef/cr3/cr2/crw/mrw 等）；filterSupported 跳过 XMP/不支持/不存在文件；copyRoot 默认 ~/Pictures/FramePick Handoff（AppConfig pureRawCopyDirectory 覆盖，旧 JSON 兼容默认空）；copyFiles 新建唯一 handoff-<yyyyMMdd-HHmmss>-<6hex> 批次目录，只复制 RAW，不覆盖、不复制 XMP、不移动/删除原片；uniqueDestination 处理同批次重名。
+- 新 AppState+PureRaw.swift：sendToPureRaw/sendCurrent/sendPicked；原文件模式直接 NSWorkspace.open 原 RAW URL；副本模式后台复制 RAW 到 handoff 批次目录后把副本 URL 交给 PureRAW；toast 明确数量/跳过/副本根目录/启动失败/未安装；不调用 DxO 私有 API，不模拟键盘触发加工（PureRAW 无公开 CLI，确认/开始处理仍在 PureRAW UI）。
+- UI：缩略图右键菜单收敛为原生短标签+SF Symbols：发送到 DxO PureRAW 子菜单（原文件/副本）、复制到…、移动到…、在 Finder 中显示；多选复制/移动 N 张到…；长文件名不再进菜单。菜单栏新增「照片」→ 发送到 DxO PureRAW（当前照片/所有 Pick × 原文件/副本）；「配置」加显示 PureRAW 副本目录。
+- AppConfig 新增 pureRawCopyDirectory（默认 ""；normalize trim；init(from:) decodeIfPresent 旧 JSON 兼容）。
+- 测试：新增 testPureRawHandoffFiltersCopiesWithoutOverwriteAndConfigDefault（支持扩展/过滤/唯一命名/复制字节一致/不复制 XMP/原文件保留/重复批次不覆盖/配置默认归一化旧JSON）；swift test 23 tests 全通过；build_app 通过。
+- 实机：用 /tmp/fp_pureraw_test/A.ARW 临时占位触发 YUZE_AUTOTEST_PURERAW=original → `SELFTEST pureraw mode=original app=DxO PureRAW 6.app notice=已发送 1 张原文件到 DxO PureRAW 6；请在 PureRAW 中确认并开始处理`，PureRAW 6 被启动。该文件不是有效 RAW，仅验证查找/启动/传文件链路；真实 RAW 导入与副本实时导入待样片补测。测试后已退出 PureRAW。
+- 环境说明：/tmp 夹具隔夜被清理、外接盘未挂载，本轮未重跑依赖真实 RAW 的六品牌 focus/UI 基线/非 Bayer 性能完整 CI；既有 22 测试 + 新 1 测试全通过，无渲染/缓存/写队列改动；待样片恢复补跑。
+- 版本 0.41.0(57)；备份 _backup/v0.40.0/；README/NOTES/开发说明头部+§1+§17/使用说明同步；仍按 §16 自用版收尾声明进入按需维护，v0.41 为按需功能增量。后续重新打包 DMG（ad-hoc）并推 GitHub v0.41.0 Release。

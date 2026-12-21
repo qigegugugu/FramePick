@@ -1,14 +1,14 @@
 # 帧择 FramePick 软件开发情况说明
 
 > 文档类型：软件开发状态 / 技术交接说明  
-> 当前版本：**v0.40.0 (56)**  
+> 当前版本：**v0.41.0 (57)**  
 > 更新日期：2026-12-20  
 > 工程目录：`mac-bird-cull`（历史名，保留）  
 > 应用产物：`build/FramePick.app`（约 26 MB，含内置 ExifTool）  
 > 适用平台：macOS 14+，当前构建 arm64  
 > 用户手册：[FramePick-使用说明.md](FramePick-使用说明.md)
 
-> **当前状态以最新节 §16（v0.40.0）为准；§1–§15 为历史记录，保留用于追溯各轮决策与测试数据。** §1 的摘要已同步到 v0.40.0；与旧节冲突处以 §16 为准。**自用版结构收尾已完成，v0.40.0 起进入按需维护，不再自动生成下一轮结构性收尾任务。**
+> **当前状态以最新节 §17（v0.41.0）为准；§1–§16 为历史记录，保留用于追溯各轮决策与测试数据。** v0.41.0 是按需维护阶段的功能增量（DxO PureRAW 交接 + 缩略图右键菜单收敛），不改变 §16 的自用版结构收尾完成声明；v0.40.0 起已进入按需维护。
 
 ---
 
@@ -16,7 +16,7 @@
 
 **帧择（FramePick）** 是本地 macOS RAW 快速看图与选片工具（原「羽择 / YuZe」）。定位不变：本地、不写 RAW、不云端、不导出成片；只写同目录 XMP sidecar，显示层调整不落盘。
 
-当前版本 **v0.40.0 (56)**（2026-12-21）。**自用版结构收尾完成声明见 §16；v0.40.0 起进入按需维护，不再自动生成下一轮结构性收尾任务。** v0.36–v0.39 围绕「性能归因 + 对焦点实机验证 + UI 自动化边界 + 子 store 迁移」收尾：
+当前版本 **v0.41.0 (57)**（2026-12-21，按需维护增量）。**自用版结构收尾完成声明见 §16；v0.40.0 起进入按需维护，不再自动生成下一轮结构性收尾任务。** 当前按需功能见 §17（DxO PureRAW 原文件/副本交接 + 缩略图右键菜单收敛）。 v0.36–v0.39 围绕「性能归因 + 对焦点实机验证 + UI 自动化边界 + 子 store 迁移」收尾：
 
 - **渲染性能**：Bayer Metal GPU 管线保持；非 Bayer 预览先行（RAF 占位 51–67ms、DNG 占位 110–146ms <300ms）+ 后台 Apple RAW settle；v0.37 `CIRAWFilter.scaleFactor` 后同文件 RAF final 721–774ms（-30~36%）、Apple 缓存命中 70–77ms（<100ms）；DNG final 已知约 4.9s（Apple 线性 DNG 引擎限制；直渲 12/12 失败、scaleFactor 无显著收益、内嵌预览仅 256×58、LibRaw 返回 unsupported，保留 RGBA8 回退）。v0.38 补测 full RAW：RAF full 927ms、DNG full 4762ms（均 <30s；full 不走 preview scaleFactor）。
 - **对焦点**：内置 ExifTool 13.55 + 系统回退；六品牌横拍实拍通过（Sony/Canon/Nikon/Fuji/Panasonic/OM，详见 §14）。Nikon AFPointsUsed 网格为近似（UI `焦点≈` + 框上“近似网格·未实拍校准”+ 首次 toast，可在配置菜单关闭；关闭后底栏 `焦点≈已隐藏`）；Fuji 实拍面框与非 Sony 竖拍仍缺样片，仅几何单测，待实机。
@@ -38,7 +38,7 @@ mac-bird-cull/
 │   ├── FramePick/                      Swift 应用源码（约 9k 行）
 │   └── CLibRaw/                        LibRaw C 包装（预览/CPU/Bayer 解包/flip 探测/全局锁）
 ├── Resources/
-│   ├── Info.plist                      v0.40.0 (56)，Bundle ID local.yuze.culler（保留）
+│   ├── Info.plist                      v0.41.0 (57)，Bundle ID local.yuze.culler（保留）
 │   ├── AppIcon.icns / AppIcon-1024.png / AppIcon.iconset/
 │   └── ExifTool/                       内置 ExifTool 13.55 Perl 发行（约 20 MB）
 ├── Tests/FramePickTests/               XCTest 12 项
@@ -58,7 +58,7 @@ mac-bird-cull/
 ```
 
 - Swift 5.9，macOS 14+，arm64；`CFBundleIdentifier = local.yuze.culler` 保留（继承外接盘 TCC 权限和最近文件夹缓存；正式分发需迁移）。
-- `Info.plist` 版本 `0.35.0 (51)`（**历史记录；当前版本以 §1/§16 为准 = 0.40.0 (56)**），`NSRemovableVolumesUsageDescription` 已有。
+- `Info.plist` 版本 `0.35.0 (51)`（**历史记录；当前版本以 §17 为准 = 0.41.0 (57)**），`NSRemovableVolumesUsageDescription` 已有。
 - `Package.swift` 仍硬编码 `/opt/homebrew/include`、`/opt/homebrew/lib`、`-lraw`、rpath；当前本机依赖 LibRaw 0.22.x（`libraw.25.dylib`）。
 
 ---
@@ -685,3 +685,51 @@ open build/FramePick.app --args "/Volumes/<external>/<user-folder>"
 - 新根 `LICENSE`（MIT，FramePick contributors）、`THIRD_PARTY_NOTICES.md`、`LICENSES/{LibRaw,libomp,jpeg-turbo,little-cms2}`；README 增加 GitHub Releases 安装、DMG 打包、自包含依赖、源码构建前提、ad-hoc Gatekeeper 说明与可选测试样片说明。`.gitignore` 排除 `.build/`、`build/`、`dist/`、`_backup/`、日志、样片与用户配置。
 - 隐私/可移植清理：移除 `ui_regression.sh`/`perf_nonbayer.sh` 的维护者 Python 固定路径（改为 `FRAMEPICK_PYTHON`/`command -v python3`）；README/NOTES/开发说明/使用说明/脚本中的个人用户路径、卷名、个人相册文件夹名脱敏（`/Users/<user>`、`/Volumes/<external>`、`<user-folder>`）。测试夹具仍不随仓库分发，脚本缺失时跳过。
 - 当前产物：`dist/FramePick-0.40.0-arm64.dmg` 为 **ad-hoc 内测包**，不是已公证发布包；正式上传 GitHub Releases 前需用 Developer ID 重新 `package_release.sh` 并验证 `spctl -a -vv` / 干净 Mac 安装。源码仓库将本地初始化 git 并提交首个开源版本，未配置远端/未推送。
+
+
+---
+
+## 17. v0.41.0（按需维护增量）：DxO PureRAW 交接 + 缩略图右键菜单收敛
+
+> v0.41.0 是 §16 停止条件之后的按需功能增量（用户明确要求），不是重新开启“结构收尾轮”；不改变 §16 的维护模式声明。
+
+### 17.1 DxO PureRAW 快速交接（原文件 / 副本可选）
+
+- 新增 `Sources/FramePick/DxOPureRawHandoff.swift`（`PureRawHandoff`）：
+  - 发现本机 PureRAW：支持 `FRAMEPICK_PURERAW_APP` 路径覆盖；按 bundle id `com.dxo-labs.PureRAWv7…v2.standalone`（本机 PureRAW 6.4 = `com.dxo-labs.PureRAWv6.standalone`）通过 LaunchServices 查找，再扫描 `/Applications`、`~/Applications` 下 `DxO PureRAW*.app`；
+  - 支持的 RAW 扩展从目标 app `Info.plist` 的 `CFBundleDocumentTypes/CFBundleTypeExtensions` 读取（本机含 arw/raf/nef/cr3/cr2/crw/mrw 等），读不到时回退内置 RAW 列表；`filterSupported` 只保留存在且支持的 RAW，自动跳过 XMP/不支持的格式；
+  - `copyRoot(config:)`：默认 `~/Pictures/FramePick Handoff`，可用 AppConfig `pureRawCopyDirectory` 覆盖（旧导出的 JSON 缺字段默认空字符串）；不写入照片目录；
+  - `copyFiles(_:toRoot:)`：在 root 下创建唯一 `handoff-<yyyyMMdd-HHmmss>-<6hex>` 批次文件夹，只复制 RAW 原文件（不复制 XMP sidecar），同批次重名用 `name 2.ext` 不覆盖；不修改/不移动原片、不自动删除；
+  - `uniqueDestination` 防覆盖命名。
+- 新增 `Sources/FramePick/AppState+PureRaw.swift`：
+  - `sendToPureRaw(_:copy:)` / `sendCurrentToPureRaw(copy:)` / `sendPickedToPureRaw(copy:)`；
+  - **原文件模式**：直接把筛选后的原 RAW URL 列表通过 `NSWorkspace.open(_:withApplicationAt:configuration:)` 交给 PureRAW（不复制、不改写）；
+  - **副本模式**：先把支持的 RAW 复制到 `~/Pictures/FramePick Handoff/handoff-…`（或配置目录），再把**副本 URL**交给 PureRAW；原照片目录完全不动，也不复制 XMP；toast 显示副本根目录；部分复制失败/不支持格式会统计并提示，不静默；
+  - 找到/找不到应用都有明确 toast；PureRAW 未安装时不会静默失败；
+  - **不调用 DxO 私有 API、不模拟键盘点击触发处理**：PureRAW 没有公开 CLI/AppleScript 触发批处理，FramePick 只负责打开并载入文件列表，用户仍需在 PureRAW 中确认参数并开始处理。
+- 入口：
+  - 缩略图右键：`发送到 DxO PureRAW` 子菜单 → `发送原文件（N 张）` / `发送副本（原片不动）`；
+  - 菜单栏新增「照片」→ `发送到 DxO PureRAW`：当前照片（原文件/副本）与所有保留 Pick（原文件/副本）；Pick 为 0 时提示先按 P 标记；
+  - 「配置」菜单增加「在 Finder 中显示 DxO PureRAW 副本目录」；
+  - AppConfig 新增 `pureRawCopyDirectory`（默认 `""` → `~/Pictures/FramePick Handoff`；可在配置 JSON 中设置任意路径，支持 `~` 展开；不包含在照片内）。
+- 验证：
+  - 单测（23 项，新增 `testPureRawHandoffFiltersCopiesWithoutOverwriteAndConfigDefault`）：扩展过滤（含 arw/raf/nef、排除 xmp/缺失文件）；唯一目标不覆盖；copyFiles 复制字节一致、位于新的时间戳批次目录、不复制 XMP、原文件保留、重复调用不覆盖旧批次；AppConfig 默认/归一化/旧 JSON 兼容；
+  - 本机实机：临时 `/tmp` 的 `.ARW` fixture 通过 `YUZE_AUTOTEST_PURERAW=original` 调 `sendToPureRaw(..., copy:false)`，日志 `app=DxO PureRAW 6.app notice=已发送 1 张原文件到 DxO PureRAW 6；请在 PureRAW 中确认并开始处理`，PureRAW 6 进程被 LaunchServices 启动。该测试文件是临时占位（不是真实 RAW），仅验证“查找/启动/传文件”链路；**未用真实有效 RAW 验证 PureRAW 导入与加工结果**（本机 /tmp 样片已清理、外接盘未挂载），待有真实样本时补测。副本模式由单测验证复制与路径，未再做实时 DxO 副本导入验证。
+  - 该功能不改 RAW、不写 XMP、不移动/删除，不影响 XMP/标记/传输现有 selftest；构建通过，23 tests 全通过。
+- 已知限制：PureRAW 无公开自动化触发接口，不能自动开始处理；不同版本 bundle id/文档类型可能变化（已做动态扩展读取和版本回退）；PureRAW 已运行时是追加还是替换当前批次需实机确认；副本会累积在 `~/Pictures/FramePick Handoff`，需用户自行清理（不会自动删除）；默认副本目录不随配置导入自动创建，直到首次副本发送。
+
+### 17.2 缩略图右键菜单 UI 收敛
+
+- 针对截图中的菜单：原先 `复制 P3150085-DxO_DeepPRIME XD3.jpg 到…` / `移动 <长文件名> 到…` 把长文件名塞进动作标签，菜单过宽、与文件管理菜单文案不一致。
+- 改为原生 NSMenu 短标签 + SF Symbols（不改为自绘浮层，保留系统键盘/辅助功能/材质）：
+  - 单张：`复制到…`（doc.on.doc）、`移动到…`（folder）；
+  - 多选：`复制 N 张到…`、`移动 N 张到…`（与文件管理文案一致）；
+  - `在 Finder 中显示`（magnifyingglass）在分隔线后的次要组；
+  - 顶部主操作组：`发送到 DxO PureRAW` 子菜单（原文件 / 副本）。
+- 目标 `.ARW / .RAF / .NEF / .ORF / .RW2 / .CR3` 等筛选逻辑未变；文件名不再作为单张菜单文案，避免长 DxO 输出名造成的视觉割裂。UI 外观基线 4 项未包含打开的菜单，不受影响。
+
+### 17.3 v0.41.0 版本/验证
+
+- 版本 **0.41.0 (57)**；Info.plist/底栏 `v0.41`/README/NOTES/开发说明/使用说明同步；备份 `_backup/v0.40.0/`；自用版停止声明（§16）保持不变。
+- 测试：`swift test` **23 tests, 0 failures**；`swift build -c release`、`./scripts/build_app.sh` 通过；`package_release.sh` 重新生成 `dist/FramePick-0.41.0-arm64.dmg`（ad-hoc，仍非公证）；GitHub 推送并发布 v0.41.0 Release。
+- 回归说明：本机 `/tmp` 测试夹具在隔夜后被清理且外接盘未挂载，本轮无法重跑依赖真实 RAW 的六品牌 focus/UI 基线/非 Bayer 性能完整 CI；既有 22 项测试 + 新增 1 项测试全部通过，PureRAW 原文件交接实机链路已验证，UI 菜单改动为原生 SwiftUI contextMenu/CommandMenu + 编译通过；待挂载样片后可补跑 `ci_regression.sh`/UI 截图回归。无渲染/缓存/写队列逻辑改动。

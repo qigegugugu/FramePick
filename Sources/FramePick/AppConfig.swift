@@ -47,6 +47,8 @@ struct AppConfig: Codable, Equatable, Sendable {
     /// Nikon AFPointsUsed grid is an approximation until calibrated on real files.
     var showApproxFocusGrid: Bool = true
     var firstApproxFocusNoticeShown: Bool = false
+    /// Optional root for DxO PureRAW handoff copies (empty = ~/Pictures/FramePick Handoff).
+    var pureRawCopyDirectory: String = ""
 
     var defaultSelectionFilter: (rating: Int, flag: FlagFilter, color: ColorFilter) {
         let r = max(0, min(5, defaultRatingFilter))
@@ -61,7 +63,7 @@ struct AppConfig: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey {
         case schemaVersion, defaultRatingFilter, defaultFlagFilter, defaultColorFilter
         case cacheMode, cacheDirectory, exifToolStrategy, windowWidth, windowHeight
-        case showApproxFocusGrid, firstApproxFocusNoticeShown
+        case showApproxFocusGrid, firstApproxFocusNoticeShown, pureRawCopyDirectory
     }
 
     func normalized() -> AppConfig {
@@ -75,6 +77,7 @@ struct AppConfig: Codable, Equatable, Sendable {
         c.windowWidth = max(720, min(5000, windowWidth))
         c.windowHeight = max(460, min(4000, windowHeight))
         c.cacheDirectory = cacheDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+        c.pureRawCopyDirectory = pureRawCopyDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         return c
     }
 }
@@ -256,5 +259,6 @@ extension AppConfig {
         windowHeight = try c.decodeIfPresent(Double.self, forKey: .windowHeight) ?? 800
         showApproxFocusGrid = try c.decodeIfPresent(Bool.self, forKey: .showApproxFocusGrid) ?? true
         firstApproxFocusNoticeShown = try c.decodeIfPresent(Bool.self, forKey: .firstApproxFocusNoticeShown) ?? false
+        pureRawCopyDirectory = try c.decodeIfPresent(String.self, forKey: .pureRawCopyDirectory) ?? ""
     }
 }

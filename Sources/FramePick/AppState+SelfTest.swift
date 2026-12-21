@@ -372,6 +372,17 @@ extension AppState {
                 )
             }
 
+            if let rawMode = ProcessInfo.processInfo.environment["YUZE_AUTOTEST_PURERAW"] {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard let first = self.currentURL else { _exit(1) }
+                self.sendToPureRaw([first], copy: rawMode == "copy")
+                try? await Task.sleep(nanoseconds: 3_500_000_000)
+                FileHandle.standardError.write(
+                    "SELFTEST pureraw mode=\(rawMode) app=\(PureRawHandoff.findApplication()?.lastPathComponent ?? "nil") notice=\(self.transferNotice ?? "nil")\n".data(using: .utf8)!
+                )
+                _exit(0)
+            }
+
             if ProcessInfo.processInfo.environment["YUZE_RAW"] == "1" {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 FileHandle.standardError.write("SELFTEST raw-status \(self.statusText)\n".data(using: .utf8)!)

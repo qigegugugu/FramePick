@@ -16,7 +16,7 @@
 
 ## 安装（GitHub Releases）
 
-- 下载 `FramePick-0.40.0-arm64.dmg`，打开后把 `FramePick.app` 拖入「应用程序」。
+- 下载 `FramePick-0.41.0-arm64.dmg`，打开后把 `FramePick.app` 拖入「应用程序」。
 - 当前发布包为 **macOS 14+ / Apple Silicon (arm64)**，自包含 LibRaw / libomp / libjpeg-turbo / lcms2 与 ExifTool 资源，不依赖 Homebrew；内置 ExifTool 运行时需要 macOS 自带的 `/usr/bin/perl`（若系统有 `exiftool` 也可回退）。
 - **签名状态**：本地构建脚本默认输出 ad-hoc 签名 `.app`；上传到 GitHub Releases 前，维护者应设置 `FRAMEPICK_CODESIGN_IDENTITY="Developer ID Application: ..."` 构建并配置 `FRAMEPICK_NOTARY_PROFILE` 做公证（见下）。未公证的 ad-hoc 包在别人 Mac 上首次打开会被 Gatekeeper 拦住，需要在「隐私与安全性」里选择「仍要打开」；这不是正式无提示安装包。
 - 仓库根 `LICENSE` 为 MIT；第三方组件（LibRaw、libomp、libjpeg-turbo、little-cms2、ExifTool）许可见 `THIRD_PARTY_NOTICES.md` 与 `LICENSES/`。应用包内也随附同样声明。
@@ -50,7 +50,19 @@ FRAMEPICK_NOTARY_PROFILE="framepick-notary" ./scripts/package_release.sh
 
 XCTest 自带临时目录，不依赖本机照片。`ci_regression.sh`、`ui_regression.sh`、`perf_nonbayer.sh` 里的 RAW/UI 测试样片不随仓库分发（版权/隐私），缺失时会跳过并记录；若需完整本地回归，请自行准备 `/tmp/yuze_*` 与 `/tmp/framepick_fixtures/{RAF,DNG}` 下的本地样片（仅用于测试，不要提交到仓库）。截图对比脚本需要 Pillow；可用 `FRAMEPICK_PYTHON=/path/to/python` 指定带 Pillow 的 Python 3。
 
-## 当前状态（2026-12-21，v0.40.0）—— 自用版结构收尾完成，进入按需维护
+## 当前状态（2026-12-21，v0.41.0，按需维护增量）
+
+### v0.41.0：DxO PureRAW 快速交接 + 缩略图右键菜单收敛
+
+- **发送到 DxO PureRAW**：新增缩略图右键/菜单栏「照片」→「发送到 DxO PureRAW」：
+  - `当前照片` 或 `所有保留（Pick）`；
+  - 每次可选 **原文件**（直接把原 RAW URL 交给 PureRAW）或 **副本（原片不动）**（先复制 RAW 到 `~/Pictures/FramePick Handoff/handoff-<时间>-<id>/`，默认不写照片目录、不复制 XMP；可用 AppConfig `pureRawCopyDirectory` 改根目录；「配置」菜单可在 Finder 显示该目录）。
+  - 通过 macOS LaunchServices 打开本机 DxO PureRAW（已探测 6.x；支持 `FRAMEPICK_PURERAW_APP` 覆盖/应用扫描；不调用私有接口、不模拟键盘）。PureRAW 无公开 CLI 触发批处理，FramePick 只负责快速传文件列表；**仍需在 PureRAW 中确认/开始处理**。
+  - 自动过滤支持的 RAW（从 PureRAW Info.plist 动态读取扩展），跳过 XMP/不支持格式并提示；不改 RAW、不写 sidecar、不移动/删除。
+- **缩略图右键菜单**：长文件名移出动作文案；改为原生短标签 + SF Symbols：`发送到 DxO PureRAW`（子菜单）、`复制到…` / `移动到…`（多选 `复制 N 张到…` / `移动 N 张到…`）、`在 Finder 中显示`；与文件管理菜单文案一致，保留原生菜单键盘/辅助功能行为。
+- 验证：23 项 XCTest 全通过；`swift build`/`build_app` 通过；本机用临时 `.ARW` fixture 实机触发 LaunchServices 启动 PureRAW 6 并提示“已发送 1 张原文件到 DxO PureRAW 6”；临时文件非有效 RAW，真实 RAW 导入/处理与副本实时导入待有样片补测；详见开发说明 §17。DMG 重新生成 `dist/FramePick-0.41.0-arm64.dmg`（ad-hoc；签名/公证仍需 Developer ID）。
+
+## 状态（2026-12-21，v0.40.0）—— 自用版结构收尾完成，进入按需维护
 
 ### v0.40.0（最终结构收尾）
 

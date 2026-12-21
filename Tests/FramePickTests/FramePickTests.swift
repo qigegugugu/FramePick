@@ -479,4 +479,34 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: RatingStore.xmpURL(for: b), encoding: .utf8), "<not-an-xmp-document>keep-me-intact</not-an-xmp-document>")
     }
 
+    func testPureRawHandoffFiltersCopiesWithoutOverwriteAndConfigDefault() throws {
+        let exts = PureRawHandoff.supportedExtensions(for: nil)
+        XCTAssertTrue(exts.contains("arw")); XCTAssertTrue(exts.contains("raf")); XCTAssertTrue(exts.contains("nef"))
+        XCTAssertFalse(exts.contains("xmp"))
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("A.ARW")
+        let xmp = dir.appendingPathComponent("A.xmp")
+        try Data([1, 2, 3, 4]).write(to: raw); try Data([9]).write(to: xmp)
+        let filtered = PureRawHandoff.filterSupported([raw, xmp, dir.appendingPathComponent("missing.ARW")], appURL: nil)
+        XCTAssertEqual(filtered, [raw])
+        let existing = PureRawHandoff.uniqueDestination(named: "A.ARW", in: dir)
+        XCTAssertEqual(existing.lastPathComponent, "A 2.ARW")
+        let root = dir.appendingPathComponent("handoff-root")
+        let first = PureRawHandoff.copyFiles([raw], toRoot: root)
+        XCTAssertEqual(first.copied.count, 1); XCTAssertEqual(first.failed, 0)
+        XCTAssertEqual(try Data(contentsOf: first.copied[0]), Data([1, 2, 3, 4]))
+        XCTAssertNotEqual(first.copied[0].deletingLastPathComponent().path, root.path) // timestamped batch folder
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.copied[0].deletingLastPathComponent().appendingPathComponent("A.xmp").path))
+        let second = PureRawHandoff.copyFiles([raw], toRoot: root)
+        XCTAssertEqual(second.copied.count, 1)
+        XCTAssertNotEqual(first.copied[0].path, second.copied[0].path) // never overwrites a previous batch
+        XCTAssertTrue(FileManager.default.fileExists(atPath: raw.path))
+        var cfg = AppConfig()
+        XCTAssertEqual(cfg.pureRawCopyDirectory, "")
+        cfg.pureRawCopyDirectory = "  /tmp/framepick-copy  "
+        XCTAssertEqual(cfg.normalized().pureRawCopyDirectory, "/tmp/framepick-copy")
+        let legacy = "{\"schemaVersion\":1,\"defaultRatingFilter\":3,\"cacheMode\":\"memoryOnly\",\"exifToolStrategy\":\"bundledFirst\"}"
+        XCTAssertEqual(try AppConfigStore.decodeForImport(Data(legacy.utf8)).pureRawCopyDirectory, "")
+    }
+
 }

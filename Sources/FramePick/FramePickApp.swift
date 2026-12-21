@@ -72,6 +72,17 @@ struct FramePickApp: App {
                 .keyboardShortcut("a", modifiers: .command)
                 .disabled(state.files.isEmpty)
             }
+            CommandMenu("照片") {
+                Menu("发送到 DxO PureRAW") {
+                    Button("当前照片 · 原文件") { state.sendCurrentToPureRaw(copy: false) }
+                    Button("当前照片 · 副本（原片不动）") { state.sendCurrentToPureRaw(copy: true) }
+                    Divider()
+                    Button("所有保留（Pick）· 原文件") { state.sendPickedToPureRaw(copy: false) }
+                    Button("所有保留（Pick）· 副本（原片不动）") { state.sendPickedToPureRaw(copy: true) }
+                }
+                Divider()
+                Button("在 Finder 中显示 DxO PureRAW 副本目录") { state.revealPureRawCopyDirectory() }
+            }
             CommandMenu("配置") {
                 Button("导出配置…") { state.chooseExportConfig() }
                 Button("导入配置…") { state.chooseImportConfig() }
@@ -80,6 +91,7 @@ struct FramePickApp: App {
                     state.toggleApproxFocusGrid()
                 }
                 Button("清空磁盘缩略图缓存") { state.clearThumbnailDiskCache() }
+                Button("在 Finder 中显示 DxO PureRAW 副本目录") { state.revealPureRawCopyDirectory() }
                 Button("在 Finder 中显示配置目录") {
                     let dir = AppConfigStore.supportDirectory
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

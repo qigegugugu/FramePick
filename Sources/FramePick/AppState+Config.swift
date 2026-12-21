@@ -73,3 +73,11 @@ extension AppState {
         setTransferNotice(cfg.showApproxFocusGrid ? "已开启近似对焦网格显示" : "已关闭近似网格显示；底栏显示「焦点≈已隐藏」，真实 X/Y 对焦点仍正常显示")
     }
 }
+
+extension AppState {
+    func revealPureRawCopyDirectory() {
+        let root = PureRawHandoff.copyRoot(config: AppConfigStore.shared.config)
+        try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([root])
+    }
+}

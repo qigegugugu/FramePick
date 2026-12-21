@@ -262,24 +262,46 @@ struct ContentView: View {
                         .id(offset)
                         .contextMenu {
                             let targets = state.actionTargets(for: url)
-                            if targets.count > 1 {
-                                Button("复制已选 \(targets.count) 张到…") {
-                                    choosePhotoDestination(move: false, urls: targets, label: "已选 \(targets.count) 张")
+                            let targetLabel = targets.count > 1 ? "已选 \(targets.count) 张" : url.lastPathComponent
+                            Menu {
+                                Button("发送原文件（\(targets.count) 张）") {
+                                    state.sendToPureRaw(targets, copy: false)
                                 }
-                                Button("移动已选 \(targets.count) 张到…") {
-                                    choosePhotoDestination(move: true, urls: targets, label: "已选 \(targets.count) 张")
+                                Button("发送副本（原片不动）") {
+                                    state.sendToPureRaw(targets, copy: true)
+                                }
+                            } label: {
+                                Label("发送到 DxO PureRAW", systemImage: "arrow.up.right.square")
+                            }
+                            Divider()
+                            if targets.count > 1 {
+                                Button {
+                                    choosePhotoDestination(move: false, urls: targets, label: targetLabel)
+                                } label: {
+                                    Label("复制 \(targets.count) 张到…", systemImage: "doc.on.doc")
+                                }
+                                Button {
+                                    choosePhotoDestination(move: true, urls: targets, label: targetLabel)
+                                } label: {
+                                    Label("移动 \(targets.count) 张到…", systemImage: "folder")
                                 }
                             } else {
-                                Button("复制 \(url.lastPathComponent) 到…") {
-                                    choosePhotoDestination(move: false, urls: [url], label: url.lastPathComponent)
+                                Button {
+                                    choosePhotoDestination(move: false, urls: [url], label: targetLabel)
+                                } label: {
+                                    Label("复制到…", systemImage: "doc.on.doc")
                                 }
-                                Button("移动 \(url.lastPathComponent) 到…") {
-                                    choosePhotoDestination(move: true, urls: [url], label: url.lastPathComponent)
+                                Button {
+                                    choosePhotoDestination(move: true, urls: [url], label: targetLabel)
+                                } label: {
+                                    Label("移动到…", systemImage: "folder")
                                 }
                             }
                             Divider()
-                            Button("在 Finder 中显示") {
+                            Button {
                                 NSWorkspace.shared.activateFileViewerSelecting([url])
+                            } label: {
+                                Label("在 Finder 中显示", systemImage: "magnifyingglass")
                             }
                         }
                     }
@@ -783,7 +805,7 @@ struct ContentView: View {
 
             Spacer()
 
-            Text("v0.40 · \(AppState.librawVersion)")
+            Text("v0.41 · \(AppState.librawVersion)")
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.22))
                 .padding(.bottom, 16)
