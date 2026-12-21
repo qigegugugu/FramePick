@@ -80,7 +80,7 @@ struct BurstReviewView: View {
                 }.disabled(keepPath == nil || coordinator.scanning)
             }
             ScrollView(.horizontal, showsIndicators: true) {
-                HStack(spacing: 8) {
+                LazyHStack(spacing: 8) {
                     ForEach(group.urls, id: \.self) { url in
                         Button {
                             selectedKeep[group.id] = url.path

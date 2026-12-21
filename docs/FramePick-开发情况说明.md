@@ -776,3 +776,11 @@ open build/FramePick.app --args "/Volumes/<external>/<user-folder>"
 - 版本 **0.42.0 (58)**；Info.plist/底栏 v0.42/README/NOTES/开发说明/使用说明同步；备份 `_backup/v0.41.0/`。
 - 测试：`swift test` **25 tests, 0 failures**；`swift build -c release`、`build_app.sh`、`package_release.sh` 通过；DMG 已重新生成 `dist/FramePick-0.42.0-arm64.dmg`（ad-hoc 未公证）；GitHub 提交/推送/Release v0.42.0。
 - 回归限制：`/tmp` 样片/外接盘未挂载，依赖真实 RAW/截图的完整 CI（六品牌 focus、UI 截图、非 Bayer 性能）跳过；无渲染解码逻辑之外的行为改变（仅预览 LRU 缓存与并发 2→2 变更）；PureRAW/已有 23→25 项测试均通过（含新加 burst/update/config 2 项）。
+
+
+### 18.6 v0.42.1：长连拍支持（12 → 默认 500 张）
+
+- 鸟拍 A1 20–30fps 长连拍可达几十上百张，原默认 maxSize 12 会强制拆组。v0.42.1 将 `BurstDetector.defaultMaxSize` 与 AppConfig 新增 `burstMaxSize` 默认 **500**（normalize clamp 2–2000，旧 JSON decodeIfPresent 默认 500）；BurstCoordinator.scan 使用配置值。
+- BurstReviewView 缩略图横排由 HStack 改 LazyHStack，避免 100+ 张长组一次创建全部缩略图视图；检测仍按 EXIF 时间/相机/相邻相似度切组，长组只在超过安全上限时再切。
+- 单测新增 70 张同相机 30fps 合成序列 → 1 组 70 张（maxSize 500）；`swift test` 25 全通过；版本 **0.42.1 (59)**；无分组算法/删除/写 RAW 行为变化。
+- 说明：Canon CR3 副本测试可用于验证长组 UI/计数/撤销/内存与缩略图压力；副本 EXIF 完全相同会被判为同一组（相似度 1.0），不能替代真实连续拍摄的间隔/画面变化校准，也不验证 CR3 解码性能。未做手工合并/拆分 UI。

@@ -20,7 +20,7 @@ struct BurstMediaInfo: Equatable {
 enum BurstDetector {
     static let defaultMaxGap: TimeInterval = 1.5
     static let defaultMinSimilarity: Double = 0.82
-    static let defaultMaxSize = 12
+    static let defaultMaxSize = 500
 
     /// Reads lightweight container metadata (no full raw decode) using ImageIO.
     static func mediaInfo(for url: URL) -> BurstMediaInfo {

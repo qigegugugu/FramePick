@@ -24,7 +24,8 @@ final class BurstCoordinator: ObservableObject {
         scanning = true
         lastScanNote = "正在读取拍摄时间并比较相邻画面…"
         let files = host.files
-        let result = await BurstDetector.detect(urls: files) { url in
+        let maxSize = AppConfigStore.shared.config.burstMaxSize
+        let result = await BurstDetector.detect(urls: files, maxSize: maxSize) { url in
             await host.thumbnail(for: url)
         }
         guard self.host != nil else { scanning = false; return }

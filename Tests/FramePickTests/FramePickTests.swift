@@ -534,6 +534,19 @@ final class FramePickTests: XCTestCase {
         )
         XCTAssertEqual(groups.count, 1)
         XCTAssertEqual(groups.first?.urls, [urls[0], urls[1]])
+        // Long burst cap is explicit and configurable; default now supports hundreds.
+        XCTAssertEqual(BurstDetector.defaultMaxSize, 500)
+        XCTAssertEqual(AppConfig().burstMaxSize, 500)
+        XCTAssertEqual(AppConfig().normalized().burstMaxSize, 500)
+        let many = (0..<70).map { URL(fileURLWithPath: "/tmp/burst-long-\($0).ARW") }
+        let longInfo: (URL) -> BurstMediaInfo = { u in
+            let idx = Int(u.deletingPathExtension().lastPathComponent.replacingOccurrences(of: "burst-long-", with: "")) ?? 0
+            return BurstMediaInfo(captureDate: d.addingTimeInterval(Double(idx) / 30.0), camera: "Sony|A1")
+        }
+        let longGroup = await BurstDetector.detect(urls: many, maxGap: 1.5, minSimilarity: 0.8,
+                                                  maxSize: 500, info: longInfo, thumbnail: { _ in img })
+        XCTAssertEqual(longGroup.count, 1)
+        XCTAssertEqual(longGroup.first?.count, 70)
         // Missing capture date must never be guessed into a group.
         let withMissing = await BurstDetector.detect(
             urls: [urls[0], URL(fileURLWithPath: "/tmp/burst-test-missing.ARW"), urls[1]],

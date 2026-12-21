@@ -1320,3 +1320,8 @@ XMP 星级/色标/拒绝+过滤；废纸篓删除+撤回；复制/移动留用�
 - Canon 缓解：ThumbnailService.maxConcurrent 3→2；DecodeService.extractPreview 加线程安全 4 项 LRU 预览字节缓存（path key；缩略图/主图共用一次 LibRaw 提取；全局 LibRaw mutex 竞争缓解）。无解码结果变化；未用 CR3 实测（样片不可用），仅代码路径缓解，待用户复测。
 - 单测新增 testBurstDetectorUsesTimeCameraAndSimilarity + testUpdateCheckerAndInterfaceConfigDefaultsAndLegacyDecode；25 tests 通过；build_app/package_release 通过；DMG 0.42.0 生成；GitHub 推送发布。
 - 遗留：手工合并/拆分 UI 未做；真实连拍/Canon CR3 性能/界面持久化实际 UI 交互未实机验证（无样片或未做点击自动化）；更新检查未实际联网验证；既有样片依赖 CI 跳过。
+
+
+### v0.42.1（59）：长连拍支持
+- BurstDetector.defaultMaxSize 12→500；AppConfig.burstMaxSize 默认 500（clamp 2–2000，旧 JSON 默认 500）；BurstCoordinator 传配置值；BurstReviewView LazyHStack；新增 70 张 30fps 合成序列单测 → 1 组 70 张；25 tests 通过；README/使用说明/开发说明 18.6 更新；备份 _backup/v0.42.0/。
+- Canon CR3 复制/改名可作长组 UI/内存/撤销压力夹具：副本 EXIF 时间相同、画面相同 → 同组；不能校准真实间隔/画面相似度/CR3 性能；不改原片。

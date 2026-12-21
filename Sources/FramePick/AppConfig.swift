@@ -59,6 +59,8 @@ struct AppConfig: Codable, Equatable, Sendable {
     var focusPeakingMode: Int = 0
     // v0.42 trusted burst grouping (EXIF capture time + similarity) toggle.
     var enableBurstGrouping: Bool = true
+    /// Hard safety cap for one burst group (A1 20–30 fps bird bursts can be 100+ frames).
+    var burstMaxSize: Int = 500
     // v0.42 optional launch-time GitHub release check (manual check is always available).
     var autoCheckUpdates: Bool = false
 
@@ -77,7 +79,7 @@ struct AppConfig: Codable, Equatable, Sendable {
         case cacheMode, cacheDirectory, exifToolStrategy, windowWidth, windowHeight
         case showApproxFocusGrid, firstApproxFocusNoticeShown, pureRawCopyDirectory
         case showHistogram, showExif, showFocusPoint, showSidebar, showFilmstrip, usmEnabled, focusPeakingMode
-        case enableBurstGrouping, autoCheckUpdates
+        case enableBurstGrouping, autoCheckUpdates, burstMaxSize
     }
 
     func normalized() -> AppConfig {
@@ -93,6 +95,7 @@ struct AppConfig: Codable, Equatable, Sendable {
         c.cacheDirectory = cacheDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         c.pureRawCopyDirectory = pureRawCopyDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         c.focusPeakingMode = max(0, min(3, focusPeakingMode))
+        c.burstMaxSize = max(2, min(2000, burstMaxSize))
         return c
     }
 }
@@ -283,6 +286,7 @@ extension AppConfig {
         usmEnabled = try c.decodeIfPresent(Bool.self, forKey: .usmEnabled) ?? true
         focusPeakingMode = try c.decodeIfPresent(Int.self, forKey: .focusPeakingMode) ?? 0
         enableBurstGrouping = try c.decodeIfPresent(Bool.self, forKey: .enableBurstGrouping) ?? true
+        burstMaxSize = try c.decodeIfPresent(Int.self, forKey: .burstMaxSize) ?? 500
         autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
     }
 }
