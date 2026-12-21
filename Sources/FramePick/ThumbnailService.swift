@@ -9,7 +9,7 @@ actor ThumbnailService {
     private var cache: [String: CGImage] = [:]
     private var order: [String] = []
     private let maxItems = 500
-    private var inFlight: [URL: Task<CGImage?, Never>] = [:]
+    private var inFlight: [String: Task<CGImage?, Never>] = [:]
     private var active = 0
     private var waiters: [CheckedContinuation<Void, Never>] = []
     // v0.42: keep fewer thumbnail previews in the shared LibRaw gate so the first
@@ -39,7 +39,9 @@ actor ThumbnailService {
     }
 
     func thumbnail(for url: URL, maxPixel: Int = 360) async -> CGImage? {
-        let key = url.path
+        // v0.42.2: include maxPixel so a tiny burst-fingerprint thumbnail (64px)
+        // never poisons the filmstrip's 360px cache entry for the same path.
+        let key = "\(url.path)|\(maxPixel)"
         if let image = cache[key] {
             touch(key)
             return image
@@ -50,7 +52,7 @@ actor ThumbnailService {
             order.append(key)
             return disk
         }
-        if let existing = inFlight[url] {
+        if let existing = inFlight[key] {
             return await existing.value
         }
         let gen = generation
@@ -62,10 +64,10 @@ actor ThumbnailService {
         let task = Task.detached(priority: .utility) {
             ThumbnailService.syncThumbnail(url, maxPixel: maxPixel)
         }
-        inFlight[url] = task
+        inFlight[key] = task
         let image = await task.value
         releaseSlot()
-        inFlight[url] = nil
+        inFlight[key] = nil
         if let image {
             cache[key] = image
             order.append(key)

@@ -1325,3 +1325,9 @@ XMP 星级/色标/拒绝+过滤；废纸篓删除+撤回；复制/移动留用�
 ### v0.42.1（59）：长连拍支持
 - BurstDetector.defaultMaxSize 12→500；AppConfig.burstMaxSize 默认 500（clamp 2–2000，旧 JSON 默认 500）；BurstCoordinator 传配置值；BurstReviewView LazyHStack；新增 70 张 30fps 合成序列单测 → 1 组 70 张；25 tests 通过；README/使用说明/开发说明 18.6 更新；备份 _backup/v0.42.0/。
 - Canon CR3 复制/改名可作长组 UI/内存/撤销压力夹具：副本 EXIF 时间相同、画面相同 → 同组；不能校准真实间隔/画面相似度/CR3 性能；不改原片。
+
+
+### v0.42.2（60）：真实奥之心连拍校准 + 阈值 0.75 + 预取加速
+- 通过 YUZE_AUTOTEST_BURST=1 / YUZE_AUTOTEST_BURST_DETAIL=1 只读测试 KIOXIA 真实 OM-1MarkII 连拍（lianpai1/2/3/5/7/9 基本成 1 组或按 9 秒间断正确两组）。lianpai6 81 张与 lianpai8 64 张在 sim>=0.82 时误拆；明细 lianpai6 最低相邻相似度 0.761、全部相机相同且间隔≤1s；调到 0.75 后两者各 1 组（平均 0.86/0.92），lianpai7 9 秒间隔仍正确拆开。根目录 4830 张 0.75 诊断 156 组、最大 365、耗时 196.4s（需人工抽查，非零误分证明）。
+- 默认 minSimilarity 0.82→0.75；ThumbnailService cache/inFlight key 加 maxPixel（纹理指纹 64px 不污染 filmstrip 360px）；BurstDetector 并发预取指纹（ThumbnailService 2 并发）；lianpai5 224 张 10.18→7.16s，lianpai6 81 张 1.80→1.38s，lianpai8 64 张 1.19→0.80s；4830 全量未重跑并行后耗时，预计约减半仍分钟级；扫描仍需后台/可取消体验。
+- 版本 0.42.2(60)；25 tests；README/使用说明阈值更新；备份 _backup/v0.42.1/；Canon CR3 卷内未找到，Canon 性能与连拍阈值仍待验证。

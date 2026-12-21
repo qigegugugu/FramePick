@@ -1885,8 +1885,8 @@ final class AppState: ObservableObject {
 
     // MARK: - Filmstrip thumbnails (lazy)
 
-    func thumbnail(for url: URL) async -> CGImage? {
-        await thumbnailService.thumbnail(for: url)
+    func thumbnail(for url: URL, maxPixel: Int = 360) async -> CGImage? {
+        await thumbnailService.thumbnail(for: url, maxPixel: maxPixel)
     }
 
     // MARK: - Finder integration

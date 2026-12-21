@@ -19,7 +19,7 @@ struct BurstMediaInfo: Equatable {
 
 enum BurstDetector {
     static let defaultMaxGap: TimeInterval = 1.5
-    static let defaultMinSimilarity: Double = 0.82
+    static let defaultMinSimilarity: Double = 0.75
     static let defaultMaxSize = 500
 
     /// Reads lightweight container metadata (no full raw decode) using ImageIO.
@@ -88,6 +88,22 @@ enum BurstDetector {
         var result: [SmartBurstGroup] = []
         var current: [(url: URL, info: BurstMediaInfo, date: Date)] = []
         var prints: [String: [Float]] = [:]
+        // Prefetch fingerprints concurrently; ThumbnailService bounds actual decode
+        // concurrency. Real 5k-photo OM folders took ~3m sequential; parallel prefetch
+        // roughly halves that while keeping the same deterministic grouping pass.
+        if let thumb = thumbnail {
+            await withTaskGroup(of: (String, [Float]).self) { group in
+                for item in items {
+                    group.addTask {
+                        if let img = await thumb(item.url) {
+                            return (item.url.path, BurstDetector.fingerprint(img))
+                        }
+                        return (item.url.path, [])
+                    }
+                }
+                for await pair in group { prints[pair.0] = pair.1 }
+            }
+        }
         var gaps: [TimeInterval] = []
         var sims: [Double] = []
         func flush() {
@@ -103,9 +119,7 @@ enum BurstDetector {
             guard let prev = current.last else { current = [item]; continue }
             let gap = abs(item.date.timeIntervalSince(prev.date))
             var canJoin = gap <= maxGap && current.count < max(2, maxSize) && !prev.info.camera.isEmpty && prev.info.camera == item.info.camera
-            if canJoin, let thumb = thumbnail {
-                if prints[prev.url.path] == nil, let img = await thumb(prev.url) { prints[prev.url.path] = fingerprint(img) }
-                if prints[item.url.path] == nil, let img = await thumb(item.url) { prints[item.url.path] = fingerprint(img) }
+            if canJoin, thumbnail != nil {
                 let sim = similarity(prints[prev.url.path] ?? [], prints[item.url.path] ?? [])
                 canJoin = sim >= minSimilarity
                 if canJoin { sims.append(sim) }

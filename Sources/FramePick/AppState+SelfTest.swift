@@ -383,6 +383,48 @@ extension AppState {
                 _exit(0)
             }
 
+            if ProcessInfo.processInfo.environment["YUZE_AUTOTEST_BURST"] == "1" {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                guard !self.files.isEmpty else { FileHandle.standardError.write("SELFTEST burst files=0\n".data(using: .utf8)!); _exit(1) }
+                let env = ProcessInfo.processInfo.environment
+                let minSim = env["YUZE_BURST_MIN_SIM"].flatMap(Double.init) ?? BurstDetector.defaultMinSimilarity
+                let maxGap = env["YUZE_BURST_MAX_GAP"].flatMap(Double.init) ?? BurstDetector.defaultMaxGap
+                if env["YUZE_AUTOTEST_BURST_DETAIL"] == "1" {
+                    let items = self.files.compactMap { url -> (URL, BurstMediaInfo, Date)? in
+                        let info = BurstDetector.mediaInfo(for: url); guard let d = info.captureDate else { return nil }; return (url, info, d)
+                    }.sorted { ($0.2, $0.0.lastPathComponent) < ($1.2, $1.0.lastPathComponent) }
+                    var prev: (URL, BurstMediaInfo, Date, [Float])?
+                    for item in items {
+                        if let p = prev {
+                            let img = await self.thumbnail(for: item.0)
+                            let fp = img.map { BurstDetector.fingerprint($0) } ?? []
+                            let sim = BurstDetector.similarity(p.3, fp)
+                            let gap = abs(item.2.timeIntervalSince(p.2))
+                            FileHandle.standardError.write(String(format: "SELFTEST burstdetail %@ -> %@ gap=%.2f sim=%.3f sameCam=%@\n", p.0.lastPathComponent, item.0.lastPathComponent, gap, sim, String(p.1.camera == item.1.camera)).data(using: .utf8)!)
+                            prev = (item.0, item.1, item.2, fp)
+                        } else {
+                            let img = await self.thumbnail(for: item.0)
+                            prev = (item.0, item.1, item.2, img.map { BurstDetector.fingerprint($0) } ?? [])
+                        }
+                    }
+                }
+                let t0 = CFAbsoluteTimeGetCurrent()
+                let groups = await BurstDetector.detect(urls: self.files, maxGap: maxGap, minSimilarity: minSim) { url in await self.thumbnail(for: url) }
+                let ms = Int((CFAbsoluteTimeGetCurrent() - t0) * 1000)
+                let grouped = groups.reduce(0) { $0 + $1.count }
+                let largest = groups.map(\.count).max() ?? 0
+                FileHandle.standardError.write(
+                    "SELFTEST burst files=\(self.files.count) groups=\(groups.count) grouped=\(grouped) largest=\(largest) maxGapMs=\(Int(maxGap * 1000)) minSim=\(minSim) ms=\(ms)\n".data(using: .utf8)!
+                )
+                for g in groups.prefix(30) {
+                    let span = g.end.timeIntervalSince(g.start)
+                    FileHandle.standardError.write(
+                        "SELFTEST burstgroup n=\(g.count) span=\(String(format: "%.2f", span))s maxGap=\(String(format: "%.2f", g.maxGap))s sim=\(String(format: "%.2f", g.averageSimilarity)) first=\(g.urls.first?.lastPathComponent ?? "") last=\(g.urls.last?.lastPathComponent ?? "")\n".data(using: .utf8)!
+                    )
+                }
+                _exit(0)
+            }
+
             if ProcessInfo.processInfo.environment["YUZE_RAW"] == "1" {
                 try? await Task.sleep(nanoseconds: 1_800_000_000)
                 FileHandle.standardError.write("SELFTEST raw-status \(self.statusText)\n".data(using: .utf8)!)

@@ -812,7 +812,7 @@ struct ContentView: View {
 
             Spacer()
 
-            Text("v0.42.1 · \(AppState.librawVersion)")
+            Text("v0.42.2 · \(AppState.librawVersion)")
                 .font(.system(size: 10, design: .monospaced))
                 .foregroundStyle(.white.opacity(0.22))
                 .padding(.bottom, 16)

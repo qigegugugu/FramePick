@@ -536,6 +536,7 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(groups.first?.urls, [urls[0], urls[1]])
         // Long burst cap is explicit and configurable; default now supports hundreds.
         XCTAssertEqual(BurstDetector.defaultMaxSize, 500)
+        XCTAssertEqual(BurstDetector.defaultMinSimilarity, 0.75)
         XCTAssertEqual(AppConfig().burstMaxSize, 500)
         XCTAssertEqual(AppConfig().normalized().burstMaxSize, 500)
         let many = (0..<70).map { URL(fileURLWithPath: "/tmp/burst-long-\($0).ARW") }

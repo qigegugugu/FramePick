@@ -26,7 +26,7 @@ final class BurstCoordinator: ObservableObject {
         let files = host.files
         let maxSize = AppConfigStore.shared.config.burstMaxSize
         let result = await BurstDetector.detect(urls: files, maxSize: maxSize) { url in
-            await host.thumbnail(for: url)
+            await host.thumbnail(for: url, maxPixel: 64)
         }
         guard self.host != nil else { scanning = false; return }
         groups = result
