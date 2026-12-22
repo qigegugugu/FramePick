@@ -10,14 +10,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         topBarMonitor.install()
     }
 
-    /// Avoid a libomp/libraw teardown crash when background decodes are still alive:
-    /// cancel pending work, give tiny atomic writes a moment, then leave via _exit(0).
+    /// Gate 2: ordinary NSApplication termination after cooperative task cancellation.
+    /// If a transfer is active, ask before cancelling it. The async preparation
+    /// cancels+awaits tasks and flushes XMP, then replies normally (no _exit).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        AppState.shared?.prepareToQuit()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
-            Darwin._exit(0)
+        guard let state = AppState.shared else { return .terminateNow }
+        if state.isTransferActive {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "正在复制/移动照片，仍要退出？"
+            alert.informativeText = "退出会取消传输；当前项目会在取消点完成，已经复制/移动的项目保留，可用撤销记录恢复（本次会话内）。"
+            alert.addButton(withTitle: "取消传输并退出")
+            alert.addButton(withTitle: "继续等待")
+            guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
         }
-        return .terminateCancel
+        Task { @MainActor in
+            await state.prepareToQuitAsync()
+            if let message = state.quitFlushFailureMessage {
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = "退出前 XMP 写入未完成"
+                alert.informativeText = message + "\n仍要退出，还是返回应用稍后重试？"
+                alert.addButton(withTitle: "仍然退出")
+                alert.addButton(withTitle: "返回应用")
+                if alert.runModal() != .alertFirstButtonReturn {
+                    NSApp.reply(toApplicationShouldTerminate: false)
+                    return
+                }
+            }
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     /// Single-window tool: closing the red button quits instead of leaving a dead Dock icon.

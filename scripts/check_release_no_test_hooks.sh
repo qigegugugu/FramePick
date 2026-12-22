@@ -11,15 +11,27 @@ if [ ! -x "$BIN" ]; then
 fi
 PATTERNS=("YUZE_AUTOTEST" "YUZE_TEST_TOAST" "YUZE_AUTO_CLOSE")
 rc=0
+BUNDLE="${BIN%/Contents/MacOS/*}"
+MACHOS=()
+if [ "$BUNDLE" != "$BIN" ] && [ -d "$BUNDLE" ]; then
+  while IFS= read -r f; do
+    if file -b "$f" 2>/dev/null | grep -q 'Mach-O'; then MACHOS+=("$f"); fi
+  done < <(find "$BUNDLE" -type f -print)
+else
+  MACHOS=("$BIN")
+fi
+[ "${#MACHOS[@]}" -gt 0 ] || MACHOS=("$BIN")
 for pat in "${PATTERNS[@]}"; do
-  hits=$(strings -a "$BIN" | grep -F "$pat" | head -5 || true)
-  if [ -n "$hits" ]; then
-    echo "FAIL: release executable still contains $pat:"
-    printf '%s\n' "$hits" | sed 's/^/  /'
-    rc=1
-  else
-    echo "PASS: no $pat literal in release executable"
-  fi
+  bad=0
+  for m in "${MACHOS[@]}"; do
+    hits=$(strings -a "$m" | grep -F "$pat" | head -5 || true)
+    if [ -n "$hits" ]; then
+      echo "FAIL: Mach-O still contains $pat: $m"
+      printf '%s\n' "$hits" | sed 's/^/  /'
+      bad=1; rc=1
+    fi
+  done
+  if [ "$bad" -eq 0 ]; then echo "PASS: no $pat literal in any of ${#MACHOS[@]} Mach-O file(s)"; fi
 done
 # Swift short string literals (<=15 bytes) can be immediate values and escape `strings`;
 # the selftest entry symbol must also be absent from Release.
@@ -28,5 +40,8 @@ if nm -gU "$BIN" 2>/dev/null | grep -q 'maybeRunSelfTest'; then
   rc=1
 else
   echo "PASS: no selftest entry symbol in release executable"
+fi
+if [ "$rc" -eq 0 ]; then
+  "$(command -v python3)" scripts/check_release_yuze_whitelist.py "$BIN" || rc=1
 fi
 exit $rc

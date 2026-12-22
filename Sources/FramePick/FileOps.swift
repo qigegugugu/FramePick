@@ -29,6 +29,7 @@ struct TransferOutcome: Equatable {
     let pairs: [FileOpPair]
     let failed: Int
     let cancelled: Bool
+    var failureDetails: [String] = []
     var transferred: [URL] { pairs.map(\.original) }
 }
 
@@ -90,14 +91,21 @@ enum FileOps {
         } catch { return .failure(.underlying(error.localizedDescription)) }
     }
 
-    /// Copy/move photos (with sidecars) or subfolders. Collision naming: `name-1.ext`,
-    /// `name-2.ext`, or `foldername-1`. Cancellation is cooperative between items.
+    /// Copy/move photos (with sidecars) or subfolders using a staged `.part` copy,
+    /// size verification and atomic rename to final path. Failure/cancel cleans up
+    /// staged files; completed items stay recorded for Undo. Never overwrites a name.
     static func performTransfer(_ urls: [URL], to folder: URL, move: Bool,
                                 progress: (@Sendable (Int, Int) -> Void)? = nil) -> TransferOutcome {
         let fm = FileManager.default
+        let folderIsDir = (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+        guard fm.fileExists(atPath: folder.path), folderIsDir, fm.isWritableFile(atPath: folder.path) else {
+            return TransferOutcome(pairs: [], failed: urls.count, cancelled: false,
+                                   failureDetails: ["目标目录不存在、不是文件夹或不可写：\(folder.lastPathComponent)"])
+        }
         var pairs: [FileOpPair] = []
         var failed = 0
         var cancelled = false
+        var failureDetails: [String] = []
         let total = urls.count
         var processed = 0
         for src in urls {
@@ -105,44 +113,82 @@ enum FileOps {
             let isDir = (try? src.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             let srcSidecar = RatingStore.xmpURL(for: src)
             do {
+                guard fm.fileExists(atPath: src.path) else {
+                    throw NSError(domain: "FramePick.Transfer", code: 1,
+                                  userInfo: [NSLocalizedDescriptionKey: "源项目已不存在"])
+                }
                 var dst = folder.appendingPathComponent(src.lastPathComponent, isDirectory: isDir)
                 if fm.fileExists(atPath: dst.path) {
                     var n = 1
                     if isDir {
-                        repeat {
-                            dst = folder.appendingPathComponent("\(src.lastPathComponent)-\(n)", isDirectory: true)
-                            n += 1
-                        } while fm.fileExists(atPath: dst.path)
+                        repeat { dst = folder.appendingPathComponent("\(src.lastPathComponent)-\(n)", isDirectory: true); n += 1 } while fm.fileExists(atPath: dst.path)
                     } else {
                         let base = src.deletingPathExtension().lastPathComponent
                         let ext = src.pathExtension
-                        repeat {
-                            dst = folder.appendingPathComponent(ext.isEmpty ? "\(base)-\(n)" : "\(base)-\(n).\(ext)")
-                            n += 1
-                        } while fm.fileExists(atPath: dst.path)
+                        repeat { dst = folder.appendingPathComponent(ext.isEmpty ? "\(base)-\(n)" : "\(base)-\(n).\(ext)"); n += 1 } while fm.fileExists(atPath: dst.path)
                     }
                 }
-                if move { try fm.moveItem(at: src, to: dst) } else { try fm.copyItem(at: src, to: dst) }
-                pairs.append(FileOpPair(original: src, placed: dst))
+                let mainPart = try stagedCopy(src, to: dst)
+                var sidePart: URL?
+                let dstSidecar = RatingStore.xmpURL(for: dst)
                 if !isDir, fm.fileExists(atPath: srcSidecar.path) {
-                    let dstSidecar = RatingStore.xmpURL(for: dst)
-                    do {
-                        if move { try fm.moveItem(at: srcSidecar, to: dstSidecar) }
-                        else { try fm.copyItem(at: srcSidecar, to: dstSidecar) }
-                        pairs.append(FileOpPair(original: srcSidecar, placed: dstSidecar))
-                    } catch {
-                        // Main item succeeded; report the sidecar as one failed item in
-                        // the summary but keep the main pair for Undo/list updates.
+                    sidePart = try stagedCopy(srcSidecar, to: dstSidecar)
+                }
+                // Commit the photo first, then its sidecar; roll back on commit failure.
+                var mainCommitted = false
+                do {
+                    try fm.moveItem(at: mainPart, to: dst); mainCommitted = true
+                    if let sidePart = sidePart { try fm.moveItem(at: sidePart, to: dstSidecar) }
+                } catch {
+                    if mainCommitted { try? fm.removeItem(at: dst) }
+                    for p in [mainPart, sidePart].compactMap({ $0 }) { try? fm.removeItem(at: p) }
+                    throw error
+                }
+                for p in [mainPart, sidePart].compactMap({ $0 }) { try? fm.removeItem(at: p) }
+                pairs.append(FileOpPair(original: src, placed: dst))
+                if sidePart != nil { pairs.append(FileOpPair(original: srcSidecar, placed: dstSidecar)) }
+                if move {
+                    do { try fm.removeItem(at: src) } catch {
                         failed += 1
+                        failureDetails.append("\(src.lastPathComponent): 已复制到 \(dst.lastPathComponent)，但删除源文件失败：\(error.localizedDescription)")
+                    }
+                    if sidePart != nil, fm.fileExists(atPath: srcSidecar.path) {
+                        do { try fm.removeItem(at: srcSidecar) } catch {
+                            failed += 1
+                            failureDetails.append("\(srcSidecar.lastPathComponent): 复制成功但删除源 sidecar 失败：\(error.localizedDescription)")
+                        }
                     }
                 }
             } catch {
                 failed += 1
+                failureDetails.append("\(src.lastPathComponent): \(error.localizedDescription)")
             }
             processed += 1
             progress?(processed, total)
         }
-        return TransferOutcome(pairs: pairs, failed: failed, cancelled: cancelled)
+        return TransferOutcome(pairs: pairs, failed: failed, cancelled: cancelled, failureDetails: failureDetails)
+    }
+
+    /// Copy to a unique `.part` next to the destination, verify file byte size.
+    private static func stagedCopy(_ src: URL, to dst: URL) throws -> URL {
+        let fm = FileManager.default
+        let part = dst.deletingLastPathComponent().appendingPathComponent(".\(dst.lastPathComponent).\(UUID().uuidString).part")
+        do {
+            try fm.copyItem(at: src, to: part)
+            let s = try? src.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            if s?.isRegularFile == true {
+                let p = try? part.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+                guard p?.fileSize == s?.fileSize else {
+                    try? fm.removeItem(at: part)
+                    throw NSError(domain: "FramePick.Transfer", code: 2,
+                                  userInfo: [NSLocalizedDescriptionKey: "写入大小校验失败"])
+                }
+            }
+            return part
+        } catch {
+            try? fm.removeItem(at: part)
+            throw error
+        }
     }
 
     /// Rename a photo + XMP sidecar or a folder. Never overwrites anything.

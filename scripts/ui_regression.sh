@@ -9,8 +9,8 @@ OUT="${FRAMEPICK_UI_OUT:-/tmp/framepick-ui}"
 BASE="${FRAMEPICK_UI_BASELINE:-docs/ui-baseline}"
 THRESH="${FRAMEPICK_UI_DIFF_THRESHOLD:-18}"
 mkdir -p "$OUT"
-APP="build/FramePick.app/Contents/MacOS/FramePick"
-[ -x "$APP" ] || { echo "missing $APP; run ./scripts/build_app.sh first"; exit 1; }
+APP="${FRAMEPICK_UI_APP:-build/FramePick-InternalTest.app/Contents/MacOS/FramePick}"
+[ -x "$APP" ] || { echo "missing $APP; run ./scripts/build_internal_test_app.sh first (Release app has no test hooks)"; exit 1; }
 capture() {
   local name="$1" folder="$2"; shift 2
   if [ ! -d "$folder" ]; then echo "skip $name: fixture $folder missing"; return; fi

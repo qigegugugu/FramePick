@@ -756,7 +756,161 @@ final class FramePickTests: XCTestCase {
         let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
         XCTAssertTrue(names.contains { $0.hasPrefix("config.corrupt-") })
     }
+
+
+    func testGate1CacheBoundariesUnicodeAncestorAndBackupFailure() throws {
+        let fm = FileManager.default
+        defer { CacheLocation.shared.configure(config: AppConfig(), projectFolder: nil) }
+        let folder = try tempDir("framepick-cache-boundary")
+        // Unicode/case-safe valid app cache root.
+        let unicode = folder.appendingPathComponent("照片_Ünicode", isDirectory: true).appendingPathComponent(".framepick-cache", isDirectory: true)
+        var c = AppConfig(); c.cacheMode = .global; c.cacheDirectory = unicode.path
+        XCTAssertEqual(c.normalized().cacheMode, .global)
+        CacheLocation.shared.configure(config: c, projectFolder: folder)
+        XCTAssertEqual(CacheLocation.shared.currentRoot?.path, unicode.standardizedFileURL.resolvingSymlinksInPath().path)
+
+        // Marker missing => clear refuses; root-level sentinel preserved.
+        let marker = unicode.appendingPathComponent(".framepick-cache-marker")
+        let sentinel = unicode.appendingPathComponent("do-not-delete.txt"); try touch(sentinel)
+        try fm.removeItem(at: marker)
+        _ = CacheLocation.shared.thumbnailRoot()
+        XCTAssertFalse(CacheLocation.shared.clearDiskCache())
+        XCTAssertTrue(fm.fileExists(atPath: sentinel.path))
+        CacheLocation.shared.configure(config: c, projectFolder: folder)
+
+        // thumbnails/ symlink must not be followed/deleted.
+        let thumbs = unicode.appendingPathComponent("thumbnails")
+        try? fm.removeItem(at: thumbs)
+        let victim = folder.appendingPathComponent("victim-thumbs"); try fm.createDirectory(at: victim, withIntermediateDirectories: true)
+        try touch(victim.appendingPathComponent("keep"))
+        try fm.createSymbolicLink(at: thumbs, withDestinationURL: victim)
+        XCTAssertFalse(CacheLocation.shared.clearDiskCache())
+        XCTAssertTrue(fm.fileExists(atPath: victim.appendingPathComponent("keep").path))
+        try fm.removeItem(at: thumbs)
+
+        // Root replaced with symlink to a user directory => refuse clear, keep user files.
+        let oldRoot = folder.appendingPathComponent("moved-root")
+        try fm.moveItem(at: unicode, to: oldRoot)
+        let evil = folder.appendingPathComponent("evil-user"); try fm.createDirectory(at: evil, withIntermediateDirectories: true)
+        try touch(evil.appendingPathComponent("keep-user"))
+        try fm.createSymbolicLink(at: unicode, withDestinationURL: evil)
+        XCTAssertFalse(CacheLocation.shared.clearDiskCache())
+        XCTAssertTrue(fm.fileExists(atPath: evil.appendingPathComponent("keep-user").path))
+        try fm.removeItem(at: unicode)
+
+        // configure failure (path exists as a file) must not keep root.
+        let failRoot = folder.appendingPathComponent("not-a-dir", isDirectory: true).appendingPathComponent(".framepick-cache")
+        try fm.createDirectory(at: failRoot.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try touch(failRoot)
+        var cf = AppConfig(); cf.cacheMode = .global; cf.cacheDirectory = failRoot.path
+        CacheLocation.shared.configure(config: cf, projectFolder: folder)
+        XCTAssertNil(CacheLocation.shared.currentRoot)
+
+        // Photo-folder ancestor cache roots are rejected.
+        let nestedProject = folder.appendingPathComponent(".framepick-cache", isDirectory: true).appendingPathComponent("photos", isDirectory: true)
+        try fm.createDirectory(at: nestedProject, withIntermediateDirectories: true)
+        var ancestor = AppConfig(); ancestor.cacheMode = .global; ancestor.cacheDirectory = folder.appendingPathComponent(".framepick-cache").path
+        XCTAssertNil(CacheLocation.resolveRoot(config: ancestor, projectFolder: nestedProject))
+
+        // Corrupt config backup failure must be surfaced, not silently swallowed.
+        let cfgDir = try tempDir("framepick-config-failbackup")
+        let store = AppConfigStore(testingDirectory: cfgDir)
+        try Data("broken".utf8).write(to: store.configFileURL)
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: cfgDir.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cfgDir.path) }
+        let fresh = AppConfigStore(testingDirectory: cfgDir)
+        XCTAssertEqual(fresh.config, AppConfig())
+        XCTAssertTrue(fresh.takePendingConfigNotice()?.contains("备份失败") ?? false)
+    }
+
+
+    // MARK: - Gate 2: XMP / transfers
+
+    @MainActor func testMarksStoreTombstonesSurviveDelayedLoad() {
+        let store = MarksStore()
+        let a = "/tmp/gate2-a.ARW", b = "/tmp/gate2-b.ARW"
+        // User clears flag/color while an older sidecar load is still in flight.
+        store.markFlagTouched(a); store.markColorTouched(a)
+        store.ratings[a] = 0; store.flags.removeValue(forKey: a); store.colors.removeValue(forKey: a)
+        let loaded: [String: PhotoMarks] = [
+            a: PhotoMarks(rating: 5, flag: .pick, color: .red),
+            b: PhotoMarks(rating: 3, flag: .reject, color: .blue)
+        ]
+        store.applyLoaded(loaded)
+        XCTAssertNil(store.flags[a], "cleared flag must not be resurrected by delayed XMP load")
+        XCTAssertNil(store.colors[a], "cleared color must not be resurrected by delayed XMP load")
+        XCTAssertEqual(store.ratings[a], 0)
+        XCTAssertEqual(store.flags[b], .reject)
+        XCTAssertEqual(store.ratings[b], 3)
+    }
+
+    func testXMPAllWritesSerializedBatchAndExternalModificationConflict() async throws {
+        let dir = try tempDir("framepick-xmp-gate2")
+        let raw = dir.appendingPathComponent("DSC00001.ARW"); try touch(raw)
+        let coord = XMPWriteCoordinator()
+        _ = await coord.enqueue(url: raw, marks: PhotoMarks(rating: 3), debounceNanoseconds: 300_000_000,
+                                expectedFingerprint: RatingStore.fingerprint(for: raw))
+        var marks = PhotoMarks(); marks.rating = 5
+        let batch = await coord.writeBatch(urls: [raw], marksByPath: [raw.path: marks])
+        XCTAssertEqual(batch.written, 1)
+        XCTAssertEqual(RatingStore.readMetadata(for: [raw])[raw.path]?.rating, 5)
+        try? await Task.sleep(nanoseconds: 420_000_000) // stale debounce must not override batch
+        XCTAssertEqual(RatingStore.readMetadata(for: [raw])[raw.path]?.rating, 5)
+
+        // External edit after enqueue => expected fingerprint mismatch, no overwrite.
+        let expected = RatingStore.fingerprint(for: raw)
+        _ = await coord.enqueue(url: raw, marks: PhotoMarks(rating: 4), debounceNanoseconds: 400_000_000,
+                                expectedFingerprint: expected)
+        // Simulate another app editing the sidecar while the write is pending.
+        let xml = RatingStore.parseMetadata(from: "") // just to touch module path? no-op
+        _ = xml
+        try String(contentsOf: RatingStore.xmpURL(for: raw), encoding: .utf8).replacingOccurrences(of: "<xmp:Rating>5</xmp:Rating>", with: "<xmp:Rating>2</xmp:Rating>")
+            .write(to: RatingStore.xmpURL(for: raw), atomically: true, encoding: .utf8)
+        let result = await coord.flush()
+        XCTAssertEqual(result.failed, 1)
+        XCTAssertEqual(RatingStore.readMetadata(for: [raw])[raw.path]?.rating, 2)
+    }
+
+    func testXMPSharedBasenamePolicyAndUnknownFieldsPreserved() throws {
+        let dir = try tempDir("framepick-sidecar-policy")
+        let arw = dir.appendingPathComponent("DSC00002.ARW"); let jpg = dir.appendingPathComponent("DSC00002.JPG")
+        XCTAssertEqual(RatingStore.xmpURL(for: arw), RatingStore.xmpURL(for: jpg))
+        XCTAssertTrue(RatingStore.sharesSidecar(arw, jpg))
+        let xmp = RatingStore.xmpURL(for: arw)
+        let sample = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"><xmp:Rating>3</xmp:Rating><xmp:Label>Red</xmp:Label><crs:Exposure2012>+1.2</crs:Exposure2012></rdf:Description></rdf:RDF></x:xmpmeta>"
+        try sample.write(to: xmp, atomically: true, encoding: .utf8)
+        var m = RatingStore.readMetadata(for: [arw])[arw.path] ?? PhotoMarks(); m.rating = 4
+        _ = RatingStore.write(metadata: m, for: arw)
+        let text = try String(contentsOf: xmp, encoding: .utf8)
+        XCTAssertTrue(text.contains("<xmp:Rating>4</xmp:Rating>"))
+        XCTAssertTrue(text.contains("crs:Exposure2012"))
+        XCTAssertTrue(text.contains("+1.2"))
+    }
+
+    func testTransactionalCopyPartsAndReadOnlyFailureDetails() throws {
+        let src = try tempDir("framepick-transfer-src")
+        let dst = try tempDir("framepick-transfer-dst")
+        let raw = src.appendingPathComponent("DSC00003.ARW"); try Data(repeating: 7, count: 128).write(to: raw)
+        let xmp = RatingStore.xmpURL(for: raw); try "<x:xmpmeta/>".write(to: xmp, atomically: true, encoding: .utf8)
+        let out = FileOps.performTransfer([raw], to: dst, move: false)
+        XCTAssertEqual(out.failed, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dst.appendingPathComponent("DSC00003.ARW").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dst.appendingPathComponent("DSC00003.xmp").path))
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: dst.path).contains { $0.hasSuffix(".part") })
+        XCTAssertNotEqual(out.pairs.count, 0)
+
+        let readonly = dst.appendingPathComponent("readonly", isDirectory: true)
+        try FileManager.default.createDirectory(at: readonly, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: readonly.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: readonly.path) }
+        let fail = FileOps.performTransfer([raw], to: readonly, move: true)
+        XCTAssertGreaterThan(fail.failed, 0)
+        XCTAssertFalse(fail.failureDetails.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: raw.path))
+    }
 }
+
+
 
 
 

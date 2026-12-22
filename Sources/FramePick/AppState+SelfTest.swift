@@ -2,7 +2,7 @@ import Foundation
 import AppKit
 import Darwin
 
-#if DEBUG
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
 
 // Selftest hooks (existing YUZE_AUTOTEST_* behavior preserved) extracted from
 // AppState.swift into an extension so the core state file shrinks and responsibilities

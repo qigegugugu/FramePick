@@ -24,6 +24,15 @@ actor ThumbnailService {
         generation &+= 1
     }
 
+    /// Cancel queued/in-flight thumbnails and wait for their current decode to finish.
+    func cancelAllAndWait() async {
+        generation &+= 1
+        let tasks = Array(inFlight.values)
+        inFlight.removeAll()
+        for t in tasks { t.cancel() }
+        for t in tasks { _ = await t.value }
+    }
+
     private func acquireSlot() async {
         if active < maxConcurrent { active += 1; return }
         await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in waiters.append(c) }

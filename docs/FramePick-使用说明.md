@@ -554,3 +554,13 @@ v0.40.0 是自用版结构收尾最后一轮：核心看图/选片/XMP/文件管
 - 屏幕上的“RustDesk 服务正在运行”等**画布下方的系统悬浮标签**属于 macOS/RustDesk 自己的系统通知/浮层（假设），不是 FramePick 的 UI；FramePick 不会拦截、改造或伪造它，也不属于 FramePick 自身 toast。需要纯净看图时可在系统中关闭 RustDesk 通知或退出 RustDesk。
 - FramePick 自身的操作结果是**顶部安全区 toast**：最大宽 480px，避开 EXIF/直方图；普通提示 3.2 秒自动消失，错误至少 6 秒并带手动关闭按钮。
 - 对比卡片/底栏星级：空星为中性灰 #4A5260，只有已评分星和数字为评分黄 #E5B04C；弹窗主操作为浅灰 #DDE3EC + 深字，取消/关闭/切换目录/新建文件夹为中性 secondary。
+
+
+## Gate 2：退出、传输事务与 XMP 完整性
+
+- **退出**：菜单/窗口退出先协调取消任务，XMP 写入未完成会弹出“仍然退出/返回应用”；有复制/移动进行中会询问是否取消并退出。退出前会等待当前传输项到安全边界；不再用无条件 `_exit(0)` 跳过收尾。
+- **传输**：复制先写同目录 `.part` 临时文件，校验后原子改名为最终文件；移动先在目标完成复制+校验，再删除源（跨卷同样适用）；失败或取消会清理 `.part`，失败 toast 会列出一部分文件及原因（最多前两条，完整细节日志）。撤销仍只限当前会话。
+- **XMP 写入**：所有写入（包括 XMP 同步助手的“应用为准写入”）统一经由 `XMPWriteCoordinator` actor 串行；写前记录 sidecar 指纹，若等待期间被 Lightroom/Bridge/其他工具修改，则报告冲突并**不覆盖**，到 XMP 同步助手确认方向。损坏 XML/只读目录/写入失败会保留 `lastErrors` 并 toast 提示。
+- **XMP sidecar 命名**：统一 `<照片基名>.xmp`（例如 `DSC0001.ARW` → `DSC0001.xmp`），与 Adobe Lightroom/Bridge 同名 sidecar 约定对齐。**RAW+JPEG 同基名（`DSC0001.ARW` 与 `DSC0001.JPG`）有意共用同一 sidecar**；若需要两套独立评分，请使用不同基名。`RatingStore.sharesSidecar(_:_:)` 有测试固化该策略。
+- **打开新文件夹**：旧文件夹的扫描、预取、full/focus prefetch 与缩略图 generation 都会被取消/失效，旧结果不能写入新文件夹状态。
+- **连拍旧实现**：`BurstGrouper` 的 mtime 分组及其 `keepOnlyInBurst/trashOtherBurstPeers/confirmTrashBurstPeers` 入口当前无可达 UI 调用（仅保留源码与登记）；删除/清理留待 Gate 3，不在 Gate 2 扩大范围。

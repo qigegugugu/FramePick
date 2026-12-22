@@ -4,9 +4,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release
-BIN_DIR="$(swift build -c release --show-bin-path)"
+CONFIG="${FRAMEPICK_BUILD_CONFIG:-release}"
+EXTRA_FLAGS=""
 APP="build/FramePick.app"
+if [ "${FRAMEPICK_INTERNAL_TESTING:-0}" = "1" ]; then
+    EXTRA_FLAGS="-Xswiftc -DFRAMEPICK_INTERNAL_TESTING"
+    APP="build/FramePick-InternalTest.app"
+fi
+swift build -c "$CONFIG" $EXTRA_FLAGS
+BIN_DIR="$(swift build -c "$CONFIG" $EXTRA_FLAGS --show-bin-path)"
 
 LIBRAW_PREFIX="${LIBRAW_PREFIX:-/opt/homebrew/opt/libraw}"
 LIBOMP_PREFIX="${LIBOMP_PREFIX:-/opt/homebrew/opt/libomp}"

@@ -25,6 +25,7 @@ final class XMPCoordinator: ObservableObject {
     let marksStore: MarksStore
     weak var host: AppState?
     private var xmpErrorObserver: NSObjectProtocol?
+    private var loadRatingsTask: Task<Void, Never>?
 
     init(marksStore: MarksStore) {
         self.marksStore = marksStore
@@ -44,12 +45,18 @@ final class XMPCoordinator: ObservableObject {
         return result
     }
 
+    func cancelPendingWork() {
+        loadRatingsTask?.cancel(); loadRatingsTask = nil
+        scanning = false; busy = false; pendingAction = nil
+    }
+
     func loadRatings(for files: [URL], gen: Int) {
-        Task { [weak self] in
+        loadRatingsTask?.cancel()
+        loadRatingsTask = Task { [weak self] in
             let loaded = await Task.detached(priority: .userInitiated) {
                 RatingStore.readMetadata(for: files)
             }.value
-            guard let self = self, let host = self.host, gen == host.folderGeneration else { return }
+            guard !Task.isCancelled, let self = self, let host = self.host, gen == host.folderGeneration else { return }
             self.marksStore.applyLoaded(loaded)
             if host.hasActiveFilter {
                 let preferred = host.pendingSelectionName.flatMap { name in
@@ -64,12 +71,14 @@ final class XMPCoordinator: ObservableObject {
     func persistMarks(for target: URL) {
         marksStore.markSidecarKnown(target.path)
         let marks = marksStore.marks(for: target.path)
-        Task { await XMPWriteCoordinator.shared.enqueue(url: target, marks: marks) }
+        let expected = RatingStore.fingerprint(for: target)
+        Task { await XMPWriteCoordinator.shared.enqueue(url: target, marks: marks, expectedFingerprint: expected) }
     }
 
     func setRating(_ value: Int, for target: URL) {
         let clamped = max(0, min(5, value))
         guard marksStore.ratings[target.path] != clamped else { return }
+        marksStore.markRatingTouched(target.path)
         marksStore.ratings[target.path] = clamped
         persistMarks(for: target)
         refreshVisibilityIfNeeded(for: target)
@@ -77,6 +86,7 @@ final class XMPCoordinator: ObservableObject {
 
     func setFlag(_ value: PhotoFlag?, for target: URL) {
         guard marksStore.flags[target.path] != value else { return }
+        marksStore.markFlagTouched(target.path)
         if let value = value { marksStore.flags[target.path] = value }
         else { marksStore.flags.removeValue(forKey: target.path) }
         persistMarks(for: target)
@@ -137,17 +147,9 @@ final class XMPCoordinator: ObservableObject {
     /// Explicit user action: app wins. Writes marks, preserving unknown XMP fields.
     func writeMemoryToSidecars(_ files: [URL]) async -> (written: Int, failed: Int) {
         let memory = Self.marksSnapshot(for: files, marksStore: marksStore)
-        let result: (Int, Int) = await Task.detached(priority: .userInitiated) {
-            var written = 0, failed = 0
-            for file in files {
-                let marks = memory[file.path] ?? PhotoMarks()
-                switch RatingStore.write(metadata: marks, for: file) {
-                case .success: written += 1
-                case .failure: failed += 1
-                }
-            }
-            return (written, failed)
-        }.value
+        // ALL XMP disk writes go through the single XMPWriteCoordinator actor, including
+        // this explicit app-wins sync action (previously it bypassed the queue).
+        let result = await XMPWriteCoordinator.shared.writeBatch(urls: files, marksByPath: memory)
         if let host = host {
             host.fileOperationSerial += 1
             var notice = "已写入 XMP \(result.0) 张照片"

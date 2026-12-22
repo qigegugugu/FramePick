@@ -164,6 +164,8 @@ final class AppState: ObservableObject {
     private var pumpTask: Task<Void, Never>?
     private var fullPrefetchTask: Task<Void, Never>?
     private var focusPrefetchTask: Task<Void, Never>?
+    private var folderScanTask: Task<Void, Never>?
+    var quitFlushFailureMessage: String?
     private var lastFramePresentedAt: CFAbsoluteTime = 0
     var presentedFrameCount: Int = 0
     private var expandedFolderPaths: Set<String> = []
@@ -215,26 +217,44 @@ final class AppState: ObservableObject {
             .store(in: &cancellables)
     }
 
-    /// Called from AppDelegate right before quitting. Cancels pending work; the actual
-    /// process exit uses _exit() to avoid a libomp atexit teardown race with LibRaw.
+    /// Gate 2: AppDelegate uses the async variant and replies normally (no _exit).
+    /// Synchronous helper remains for compatibility/tests.
+    /// Synchronously cancel every owned task (kept for compatibility/tests).
+    @discardableResult
+    private func cancelAllOwnedTasks() -> [Task<Void, Never>] {
+        var tasks: [Task<Void, Never>] = []
+        func take(_ t: inout Task<Void, Never>?) -> Task<Void, Never>? { defer { t = nil }; return t }
+        if let t = take(&mainTask) { t.cancel(); tasks.append(t) }
+        tasks.append(contentsOf: prefetchTasks); prefetchTasks.forEach { $0.cancel() }; prefetchTasks.removeAll()
+        for t in [take(&filePrefetchTask), take(&settleTask), take(&exifTask), take(&rawFullTask),
+                  take(&fullPreviewTask), take(&pumpTask), take(&fullPrefetchTask),
+                  take(&focusPrefetchTask), take(&folderScanTask)].compactMap({ $0 }) {
+            t.cancel(); tasks.append(t)
+        }
+        return tasks
+    }
+
     func prepareToQuit() {
-        mainTask?.cancel()
-        prefetchTasks.forEach { $0.cancel() }
-        prefetchTasks.removeAll()
-        filePrefetchTask?.cancel()
-        filePrefetchTask = nil
-        settleTask?.cancel()
-        settleTask = nil
-        exifTask?.cancel()
-        exifTask = nil
-        rawFullTask?.cancel()
-        rawFullTask = nil
-        fullPreviewTask?.cancel()
-        fullPreviewTask = nil
-        pumpTask?.cancel()
-        pumpTask = nil
-        // Flush the coalescing XMP writer before the short _exit path in AppDelegate.
+        _ = cancelAllOwnedTasks()
         XMPWriteCoordinator.shared.flushSync()
+    }
+
+    /// Gate 2 normal quit: cancel and await every task, wait for the current transfer
+    /// item after cooperative cancellation, and flush XMP through the single actor.
+    func prepareToQuitAsync() async {
+        let tasks = cancelAllOwnedTasks()
+        await withTaskGroup(of: Void.self) { group in
+            for t in tasks { group.addTask { _ = await t.value } }
+        }
+        await thumbnailService.cancelAllAndWait()
+        burstCoordinator.cancelScan()
+        xmpCoordinator.cancelPendingWork()
+        _ = await transferCoordinator.cancelAndWaitForTransferIfActive()
+        quitFlushFailureMessage = nil
+        let result = await XMPWriteCoordinator.shared.flushAndReport(timeoutSeconds: 5.0)
+        if result.failed > 0 || result.timedOut {
+            quitFlushFailureMessage = "部分 XMP 评分尚未写入（失败 \(result.failed) 项\(result.timedOut ? "，等待超时" : "")）。照片原文件不受影响。"
+        }
     }
 
     // MARK: - Launch / folder selection
@@ -252,7 +272,7 @@ final class AppState: ObservableObject {
                 self?.checkForUpdates(silent: true)
             }
         }
-#if DEBUG
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
         if let configPath = env["YUZE_AUTOTEST_IMPORT_CONFIG"], !configPath.isEmpty {
             let err = self.importConfig(from: URL(fileURLWithPath: configPath))
             let cfg = AppConfigStore.shared.config
@@ -289,7 +309,7 @@ final class AppState: ObservableObject {
         if let rawEnv = env["YUZE_RAW"] {
             rawMode = rawEnv == "1"
         }
-#if DEBUG
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
         if env["YUZE_RAW"] == nil, env["YUZE_AUTOTEST"] != nil {
             // Automated timing runs measure the preview/prefetch path unless RAW is explicit.
             rawMode = false
@@ -358,7 +378,7 @@ final class AppState: ObservableObject {
         if env["YUZE_EMPTY"] == "1" { return }
         if let folder = env["YUZE_FOLDER"], !folder.isEmpty {
             open(URL(fileURLWithPath: folder))
-#if DEBUG
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
             maybeRunSelfTest()
 #endif
             return
@@ -366,7 +386,7 @@ final class AppState: ObservableObject {
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         if let first = args.first, !first.isEmpty {
             open(URL(fileURLWithPath: first))
-#if DEBUG
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
             maybeRunSelfTest()
 #endif
             return
@@ -452,6 +472,9 @@ final class AppState: ObservableObject {
         exifTask?.cancel()
         exifTask = nil
         fastPreviewActive = false
+        fullPrefetchTask?.cancel(); fullPrefetchTask = nil
+        focusPrefetchTask?.cancel(); focusPrefetchTask = nil
+        folderScanTask?.cancel(); folderScanTask = nil
         rawFullTask?.cancel()
         rawFullTask = nil
         fullPreviewTask?.cancel()
@@ -487,10 +510,7 @@ final class AppState: ObservableObject {
         imagePixelSize = .zero
         exif = nil
         focusPoint = nil
-        ratings = [:]
-        flags = [:]
-        colors = [:]
-        knownSidecars = []
+        marksStore.reset()
         isRawApplied = false
         resetToken += 1
         isLoading = true
@@ -500,7 +520,7 @@ final class AppState: ObservableObject {
         recordRecentFolder(url)
         prepareFolderTree(for: url, gen: gen)
 
-        Task { [weak self] in
+        folderScanTask = Task { [weak self] in
             let scan = await Task.detached(priority: .userInitiated) {
                 AppState.scanFolder(url)
             }.value

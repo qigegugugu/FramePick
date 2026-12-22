@@ -51,7 +51,7 @@ struct ContentView: View {
         }
         .task {
             state.bootstrap()
-#if DEBUG
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
             if let toast = ProcessInfo.processInfo.environment["YUZE_TEST_TOAST"], !toast.isEmpty {
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 state.setTransferNotice(toast == "error"

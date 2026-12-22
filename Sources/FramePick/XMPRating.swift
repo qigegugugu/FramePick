@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// User-assigned pick / reject flag. Stored in XMP as `xmpDM:pick` (1 / -1).
 enum PhotoFlag: String, Codable, Sendable, Equatable {
@@ -62,6 +63,18 @@ enum RatingStore {
 
     static func xmpURL(for file: URL) -> URL {
         file.deletingPathExtension().appendingPathExtension("xmp")
+    }
+
+    /// Policy: RAW+JPEG with the same basename share one `<basename>.xmp` sidecar
+    /// (Lightroom/Bridge semantics); callers must keep that pairing in mind when both
+    /// files exist in a folder.
+    static func sharesSidecar(_ a: URL, _ b: URL) -> Bool { xmpURL(for: a) == xmpURL(for: b) }
+
+    /// Fingerprint used by the writer to detect external sidecar edits between
+    /// enqueue and write. Missing sidecar is a distinct value (possible external create).
+    static func fingerprint(for file: URL) -> String {
+        guard let data = try? Data(contentsOf: xmpURL(for: file)) else { return "missing" }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: - Reading
