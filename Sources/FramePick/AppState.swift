@@ -1282,9 +1282,12 @@ final class AppState: ObservableObject {
                     return
                 }
             }
-            if useZoomPreview && rawMode && !self.fastPreviewActive && self.shouldDirectFinalNonBayer(url) {
-                // Quality-first zoom: show the final 2560px Apple RAW directly instead of
-                // a full-resolution embedded JPEG, then let full RAW settle in background.
+            if useZoomPreview && rawMode && self.shouldDirectFinalNonBayer(url) {
+                // Quality-first zoom: show the 2560px Apple RAW directly instead of an
+                // embedded JPEG placeholder. P2-1f follow-up: this now also applies while
+                // holding arrow keys (previously fastPreviewActive allowed a preview→
+                // Apple RAW switch after release). No zoom placeholder jump; key-repeat
+                // zoom waits for Apple RAW, which is slower but colour/sharpness-consistent.
                 self.index = newIndex
                 self.selectionID += 1
                 self.loadExif(for: url, gen: gen)
