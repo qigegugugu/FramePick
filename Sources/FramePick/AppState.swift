@@ -1639,6 +1639,15 @@ final class AppState: ObservableObject {
     /// cancelled on every selection (latest-wins). Fit view prefetches 2048px embedded
     /// previews; manual zoom prefetches full embedded JPEGs (both via ImageIO, 3 lanes).
     /// Half/full RAW is only decoded for the settled frame, never for neighbours.
+    /// Gate P2-1f: exclude NSPanel/popup/tooltip windows from the prefetch competition.
+    private var visibleMainWindowCount: Int {
+        NSApplication.shared.windows.filter {
+            PrefetchWindowPolicy.isMainWindow(isPanel: $0 is NSPanel, isVisible: $0.isVisible,
+                                               isMiniaturized: $0.isMiniaturized,
+                                               isTitled: $0.styleMask.contains(.titled))
+        }.count
+    }
+
     private func startPrefetch() {
         prefetchTasks.forEach { $0.cancel() }
         prefetchTasks.removeAll()
@@ -1647,9 +1656,8 @@ final class AppState: ObservableObject {
         // window→AppState association, skip prefetch for ALL windows while more than
         // one visible window exists (background windows definitely do not prefetch;
         // key window also loses speculative prefetch as the safe tradeoff).
-        guard NSApplication.shared.isActive else { return }
-        let visibleWindows = NSApplication.shared.windows.filter { $0.isVisible && !$0.isMiniaturized }
-        guard visibleWindows.count <= 1 else { return }
+        guard PrefetchWindowPolicy.shouldPrefetch(appActive: NSApplication.shared.isActive,
+                                                  mainWindowCount: visibleMainWindowCount) else { return }
         guard !files.isEmpty else { return }
 
         let current = index
@@ -2097,7 +2105,7 @@ final class AppState: ObservableObject {
         fullPrefetchTask?.cancel()
         fullPrefetchTask = nil
         guard rawMode, !viewer.isFit, NSApplication.shared.isActive,
-              NSApplication.shared.windows.filter({ $0.isVisible && !$0.isMiniaturized }).count <= 1,
+              PrefetchWindowPolicy.shouldPrefetch(appActive: true, mainWindowCount: visibleMainWindowCount),
               AppConfigStore.shared.config.preferFinalNonBayer,
               ProcessInfo.processInfo.physicalMemory >= 16 * 1024 * 1024 * 1024,
               GPURawRenderer.shared.isAvailable,
@@ -2128,6 +2136,11 @@ final class AppState: ObservableObject {
         guard rawMode, isRawApplied, let url = currentURL else { return }
         if rawFullURL == url { return }
         rawFullTask?.cancel()
+        // Gate P2-1f: large full render is on-demand; show a truthful status while it
+        // runs (only >50MP, so existing screenshot baselines/status text are unaffected).
+        if imagePixelSize.width * imagePixelSize.height > 50_000_000, !viewer.isFit {
+            statusText = "\(Int(imagePixelSize.width)) × \(Int(imagePixelSize.height)) · 正在生成 full"
+        }
         let gen = selectionGeneration
         let epoch = selectionEpoch
         rawFullTask = Task { [weak self] in

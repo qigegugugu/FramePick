@@ -1372,7 +1372,20 @@ final class FramePickTests: XCTestCase {
         current = nil
         XCTAssertNil(weakRef, "texture deallocates once the last live reference is released")
     }
+
+
+    func testPrefetchWindowPolicyExcludesPanelsAndPopups() {
+        XCTAssertFalse(PrefetchWindowPolicy.isMainWindow(isPanel: true, isVisible: true, isMiniaturized: false, isTitled: true))
+        XCTAssertFalse(PrefetchWindowPolicy.isMainWindow(isPanel: false, isVisible: true, isMiniaturized: false, isTitled: false))
+        XCTAssertFalse(PrefetchWindowPolicy.isMainWindow(isPanel: false, isVisible: false, isMiniaturized: false, isTitled: true))
+        XCTAssertFalse(PrefetchWindowPolicy.isMainWindow(isPanel: false, isVisible: true, isMiniaturized: true, isTitled: true))
+        XCTAssertTrue(PrefetchWindowPolicy.isMainWindow(isPanel: false, isVisible: true, isMiniaturized: false, isTitled: true))
+        XCTAssertTrue(PrefetchWindowPolicy.shouldPrefetch(appActive: true, mainWindowCount: 1))
+        XCTAssertFalse(PrefetchWindowPolicy.shouldPrefetch(appActive: true, mainWindowCount: 2))
+        XCTAssertFalse(PrefetchWindowPolicy.shouldPrefetch(appActive: false, mainWindowCount: 1))
+    }
 }
+
 
 
 
