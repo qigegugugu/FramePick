@@ -672,17 +672,12 @@ final class PhotoNSView: NSView {
     /// exists; otherwise fall back to the viewport center (anchor == nil). Mouse/pinch
     /// already pass the cursor in `setRatio` and remain cursor-anchored.
     private func focusZoomAnchor() -> NSPoint? {
-        guard let fp = focusPoint, hasValidSize else { return nil }
-        let q = CGPoint(x: fp.centerX * pixelSize.width, y: fp.centerY * pixelSize.height)
-        let scale = backingScale
-        let ppp = currentRatio / scale
-        guard ppp > 0 else { return nil }
-        let c: CGPoint = (manualRatio == nil || !hasCenter)
-            ? CGPoint(x: pixelSize.width / 2, y: pixelSize.height / 2) : center
-        let originX = bounds.midX - c.x * ppp
-        let originY = bounds.midY - (pixelSize.height - c.y) * ppp
-        return NSPoint(x: originX + q.x * ppp,
-                       y: originY + (pixelSize.height - q.y) * ppp)
+        guard hasValidSize else { return nil }
+        return FocusAnchorGeometry.focusAnchor(
+            focusNormalized: focusPoint.map { CGPoint(x: $0.centerX, y: $0.centerY) },
+            pixelSize: pixelSize, center: center, hasCenter: hasCenter,
+            manualRatioIsNil: manualRatio == nil, ratio: currentRatio,
+            scale: backingScale, bounds: bounds)
     }
     func zoomIn() { setRatio(currentRatio * 1.25, anchor: focusZoomAnchor()) }
     func zoomOut() { setRatio(currentRatio / 1.25, anchor: focusZoomAnchor()) }

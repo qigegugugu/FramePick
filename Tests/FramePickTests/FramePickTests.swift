@@ -1392,7 +1392,61 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "SONY", model: "ILCE-7S"), .sony)
         XCTAssertNotNil(CameraExposureProfile.calibrated(forMake: "SONY", model: "ILCE-7S"))
     }
+
+
+    func testFocusAnchorGeometryFocusPointsAndFallback() {
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 500)
+        let ps = CGSize(width: 1000, height: 500)
+        for (fx, fy, ex, ey) in [(0.1, 0.1, 100.0, 450.0), (0.5, 0.5, 500.0, 250.0), (0.9, 0.9, 900.0, 50.0)] {
+            let a = FocusAnchorGeometry.focusAnchor(focusNormalized: CGPoint(x: fx, y: fy), pixelSize: ps,
+                                                    center: CGPoint(x: 500, y: 250), hasCenter: false,
+                                                    manualRatioIsNil: true, ratio: 1, scale: 1, bounds: bounds)
+            XCTAssertEqual(a?.x ?? -1, ex, accuracy: 0.001)
+            XCTAssertEqual(a?.y ?? -1, ey, accuracy: 0.001)
+        }
+        XCTAssertNil(FocusAnchorGeometry.focusAnchor(focusNormalized: nil, pixelSize: ps,
+                                                     center: CGPoint(x: 500, y: 250), hasCenter: false,
+                                                     manualRatioIsNil: true, ratio: 1, scale: 1, bounds: bounds))
+        // Mouse/pinch cursor anchor wins over the focus anchor.
+        let cursor = FocusAnchorGeometry.resolveAnchor(cursor: CGPoint(x: 12, y: 34),
+                                                       focusNormalized: CGPoint(x: 0.1, y: 0.1), pixelSize: ps,
+                                                       center: CGPoint(x: 500, y: 250), hasCenter: false,
+                                                       manualRatioIsNil: true, ratio: 1, scale: 1, bounds: bounds)
+        XCTAssertEqual(cursor?.x, 12); XCTAssertEqual(cursor?.y, 34)
+    }
+
+    func testRawCacheKeyIncludesFileIdentityAndGeometryColor() {
+        let base = RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 1000, size: 10, width: 100, height: 80,
+                                   flip: 0, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0,
+                                   usmEnabled: true, contrastGrade: 0)
+        XCTAssertNotEqual(base, RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 2000, size: 10, width: 100, height: 80,
+                                                flip: 0, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0,
+                                                usmEnabled: true, contrastGrade: 0))
+        XCTAssertNotEqual(base, RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 1000, size: 20, width: 100, height: 80,
+                                                flip: 0, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0,
+                                                usmEnabled: true, contrastGrade: 0))
+        XCTAssertNotEqual(base, RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 1000, size: 10, width: 100, height: 80,
+                                                flip: 6, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0,
+                                                usmEnabled: true, contrastGrade: 0))
+        XCTAssertNotEqual(base, RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 1000, size: 10, width: 100, height: 80,
+                                                flip: 0, maxPixel: 2048, colorSpace: "DisplayP3", exposureEV: 0,
+                                                usmEnabled: true, contrastGrade: 0))
+        XCTAssertNotEqual(base, RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 1000, size: 10, width: 100, height: 80,
+                                                flip: 0, maxPixel: 2560, colorSpace: "sRGB", exposureEV: 0,
+                                                usmEnabled: true, contrastGrade: 0))
+        let dir = try! tempDir(); let u = dir.appendingPathComponent("replace.ARW")
+        try! Data("one".utf8).write(to: u)
+        let k0 = RawCacheKey.make(url: u, info: nil, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0, usmEnabled: true, contrastGrade: 0)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        try! FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: u.path)
+        let k1 = RawCacheKey.make(url: u, info: nil, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0, usmEnabled: true, contrastGrade: 0)
+        XCTAssertNotEqual(k0, k1, "mtime replacement must invalidate cache")
+        try! Data("two-longer".utf8).write(to: u)
+        let k2 = RawCacheKey.make(url: u, info: nil, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0, usmEnabled: true, contrastGrade: 0)
+        XCTAssertNotEqual(k1, k2, "size replacement must invalidate cache")
+    }
 }
+
 
 
 
