@@ -1113,9 +1113,9 @@ final class FramePickTests: XCTestCase {
     func testCanonEOSRUsesNeutralGPUNotSonyBaseline() {
         // Gate4.6: EOS R/R6 now have sample-calibrated GPU gain; they still do not use Sony calibration.
         XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Canon", model: "EOS R"))
-        XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
         XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .sony)
-        XCTAssertGreaterThan(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R").gain, 1.5)
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .neutral)
         XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "Canon EOS R5"), .neutral)
         XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "FinePix S5000") == false || CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
         XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
@@ -1137,8 +1137,8 @@ final class FramePickTests: XCTestCase {
         let preview = DecodeService.extractPreview(url)
         XCTAssertNotNil(preview)
         XCTAssertEqual(preview?.flip, info?.flip, "preview flip must match inspect flip")
-        let tex = GPURawRenderer.shared.renderTexture(url, maxPixel: 512, usmEnabled: false)
-        XCTAssertNotNil(tex, "Canon CR3 neutral GPU final texture must be non-nil")
+        let tex = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
+        XCTAssertNotNil(tex, "Canon CR3 Apple RAW final texture must be non-nil")
         if let tex = tex {
             XCTAssertGreaterThan(tex.width, 0); XCTAssertGreaterThan(tex.height, 0)
             XCTAssertLessThanOrEqual(max(tex.width, tex.height), 514)
@@ -1254,6 +1254,16 @@ final class FramePickTests: XCTestCase {
                 }
             }
             XCTAssertNotNil(fit); XCTAssertNotNil(zoom); XCTAssertNotNil(full)
+            if let fit = fit, let zoom = zoom, let full = full {
+                XCTAssertEqual(fit.pixelSize.width, full.pixelSize.width, "fit/full pixelSize width must agree")
+                XCTAssertEqual(fit.pixelSize.height, full.pixelSize.height, "fit/full pixelSize height must agree")
+                XCTAssertEqual(zoom.pixelSize.width, full.pixelSize.width, "zoom/full pixelSize width must agree")
+                XCTAssertEqual(zoom.pixelSize.height, full.pixelSize.height, "zoom/full pixelSize height must agree")
+                XCTAssertEqual(full.pixelSize.width, CGFloat(info.width == 6246 ? 6240 : 3024))
+                // Focus overlay uses normalized coordinates + flip; orientation must still match.
+                let fp = FocusService.RawFocus(u: 0.4, v: 0.6, w: 0.1, h: 0.1, mode: "AF", areaMode: "Single")
+                XCTAssertNotNil(FocusService.transform(fp, flip: info.flip))
+            }
             if info.flip == 6 {
                 // portrait raw must come out portrait (oriented dimensions swapped)
                 XCTAssertLessThan(fit?.width ?? 0, fit?.height ?? 0, "flip=6 fit must be portrait")
@@ -1271,9 +1281,36 @@ final class FramePickTests: XCTestCase {
             XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: make, model: model), "\(make) \(model) must not have an unverified GPU tone")
         }
         XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Sony", model: "ILCE-7M3"))
-        XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+    }
+
+
+    func testGate6A3AppleRawToneForModernBayerOptional() throws {
+        guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_GATE6A_APPLE_DIR"], !dirPath.isEmpty else {
+            throw XCTSkip("SKIP Gate6A-3 Apple tone: set FRAMEPICK_GATE6A_APPLE_DIR")
+        }
+        let dir = URL(fileURLWithPath: dirPath)
+        let names = ["om1.orf", "nikon_z6.nef", "panasonic_g9.rw2", "canon_5dm4.cr2", "canon_m200.cr3", "ricoh_gr3.dng", "dji_mavic3pro.dng", "canon_r6m3_raw.cr3", "canon_r6m3_craw.cr3", "canon_eosr.cr3"]
+        for name in names {
+            let url = dir.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: url.path), let preview = DecodeService.extractPreview(url),
+                  let pimg = DecodeService.decodeImageDownscaled(preview.data, maxPixel: 512),
+                  let pori = DecodeService.rotateCGImage(pimg, flip: preview.flip),
+                  let tex = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0) else {
+                print("MODERN_APPLE_TONE \(name) SKIP/NOT_RENDERED"); continue
+            }
+            let ps = rawDiagStats(pori)
+            let tw = tex.width, th = tex.height
+            var tb = [UInt8](repeating: 0, count: tw * th * 4)
+            tex.texture.getBytes(&tb, bytesPerRow: tw * 4, from: MTLRegionMake2D(0, 0, tw, th), mipmapLevel: 0)
+            var lum = [Double](); var tr = 0.0, tg = 0.0, tbb = 0.0
+            for i in 0..<(tw * th) { let r=Double(tb[i*4]), g=Double(tb[i*4+1]), b=Double(tb[i*4+2]); tr+=r; tg+=g; tbb+=b; lum.append(0.2126*r+0.7152*g+0.0722*b) }
+            lum.sort(); let n = lum.count
+            print(String(format: "MODERN_APPLE_TONE %@ apple mean=%.1f p5=%.1f p50=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | prev mean=%.1f p5=%.1f p50=%.1f RGB=%.1f/%.1f/%.1f | dmean=%+.1f dRGB=%+.1f/%+.1f/%+.1f", name, lum.reduce(0,+)/Double(n), lum[Int(Double(n)*0.05)], lum[n/2], lum[Int(Double(n)*0.95)], tr/Double(n), tg/Double(n), tbb/Double(n), ps.m, ps.p5, ps.p95, ps.r, ps.g, ps.b, lum.reduce(0,+)/Double(n)-ps.m, tr/Double(n)-ps.r, tg/Double(n)-ps.g, tbb/Double(n)-ps.b))
+        }
     }
 }
+
 
 
 

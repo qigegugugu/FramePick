@@ -232,6 +232,15 @@ docs/                    使用说明、开发说明、截图与历史记录
 LICENSES/                第三方许可
 ```
 
+## Gate 6A-3 Apple RAW 几何/性能/旧 profile 收尾
+
+- X-T4 fit/full pixelSize 统一为 Apple `CIRAWFilter.nativeSize` 的 6240×4160（修复 fit 6240×4168 的 8px 反推偏差；inspect 6246×4170 与 Apple 输出边界事实不改），iPhone flip=6 仍 3024×4032；对焦 transform 自动断言通过。
+- 所有非 Sony 单样本 mean-gain GPU profile 已停用（`gpuProfileTable` 清空），非 Sony Bayer 都走 Apple RAW 最终路径（旧 EOS R 新样本 -18.7，不再强制 GPU 已校准；Sony 基线保留）。
+- Apple RAW 512px 色调：OM-1 +4.2、Z6 +1.5、G9 -4.8、5D4 -13.7、GR3 -12.1、DJI -13.2、EOS R -2.0；M200/R6 Mark III Apple renderTexture 这次返回 nil（未定性，不宣称通过）。
+- Apple RAW 性能：OM-1 zoom 370ms/full 633ms；S1M2 96MP (12000×8000) zoom 1617ms/full 9244ms；9 图对比/多窗口/全锁多窗口未测，记录后续建议不做本轮大改。
+- CPU fallback 仍是安全默认（非 Sony `no_auto_bright=0, bright=1.0`），与 Apple RAW 未统一；仅定位为不支持 Apple RAW 时的安全回退。
+- 详见 `docs/Gate6A-3-几何修复-Apple性能与旧profile决策.md`。
+
 ## Gate 6A-2 未校准现代 Bayer 路由
 
 现代未校准 Bayer（如 OM-1、Canon M200/R6 Mark III、Nikon Z6、Panasonic G9/S1M2 等没有 GPU profile key 的型号）不再用偏暗的 neutral GPU 做最终图：`GPURawRenderer.supports=false`，沿用现有 preview-first → Apple RAW 高质量路径（Apple supports 已对这些样本 PASS；首屏预览仍快，最终/zoom 变慢，待 Gate6A-3 量化）。已校准 Sony/旧表型号继续 GPU；未新增单样本 gain，不宣称现代非 Sony 已校准。X-Trans 与 iPhone ProRAW 线性 DNG 走 Apple RAW；通用线性 DNG/portrait flip=5/非 JPEG 预览等仍 SKIP。详见 Gate6A-2 报告。

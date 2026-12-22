@@ -72,8 +72,16 @@ final class AppleRawRenderer: @unchecked Sendable {
         guard let rawOut = filter.outputImage else { return nil }
         let outExtent = rawOut.extent
         let wasScaledByFilter = requestedScale < 0.999 && max(outExtent.width, outExtent.height) <= CGFloat(maxPixel ?? 0) + 2
-        let fullW = Int((wasScaledByFilter ? outExtent.width / requestedScale : outExtent.width).rounded())
-        let fullH = Int((wasScaledByFilter ? outExtent.height / requestedScale : outExtent.height).rounded())
+        // Gate 6A-3: use CIRAWFilter.nativeSize for the full geometry instead of
+        // reconstructing it from rounded scaled extents (X-T4 fit was 6240x4168 vs
+        // full 6240x4160). nativeSize is the true Apple output extent (6240x4160),
+        // and is oriented to match outputImage (iPhone flip=6 swaps to 3024x4032).
+        var nativeW = Int(native.width.rounded()), nativeH = Int(native.height.rounded())
+        let outPortrait = outExtent.height > outExtent.width
+        let nativePortrait = nativeH > nativeW
+        if outPortrait != nativePortrait { swap(&nativeW, &nativeH) }
+        let fullW = nativeW > 0 ? nativeW : Int((wasScaledByFilter ? outExtent.width / requestedScale : outExtent.width).rounded())
+        let fullH = nativeH > 0 ? nativeH : Int((wasScaledByFilter ? outExtent.height / requestedScale : outExtent.height).rounded())
         guard fullW > 0, fullH > 0 else { return nil }
         var img = rawOut
         if !wasScaledByFilter, let mp = maxPixel, max(outExtent.width, outExtent.height) > CGFloat(mp) {
