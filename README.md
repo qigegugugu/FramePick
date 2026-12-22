@@ -35,7 +35,7 @@ FramePick 把这件事做轻：
 ## 版本策略与当前版本
 
 - **GitHub Releases 只保留大版本**：`v1.0.0`（首个公开版，原 v0.40.0 构建）与 `v1.0.1`（已发布，内部构建 65）。中间的 v0.41–v0.42 迭代版本已合并清理，不再单独发布。
-- **当前发布版本：`v1.0.2`，内部 `CFBundleVersion` 66**（含 P1 泛用性与 P2-1 性能/内存优化，2026-12-23 上传；用户指定版本为 1.0.2）。DMG `dist/FramePick-1.0.2-arm64.dmg` SHA256 以本次资产为准（构建后更新）。历史 Gate5D 的 1.0.2 本地收尾从未上传，本次为真正 1.0.2 发布；不覆盖已发布 v1.0.1 build 65。
+- **当前发布版本：`v1.0.2`，内部 `CFBundleVersion` 66**（含 P1 泛用性与 P2-1 性能/内存优化，2026-12-23 上传；用户指定版本为 1.0.2）。DMG `dist/FramePick-1.0.2-arm64.dmg` SHA256 `7f91da815e8029af016f03cb1a720361367825d480a2705e64a2085a70deb8`。历史 Gate5D 的 1.0.2 本地收尾从未上传，本次为真正 1.0.2 发布；不覆盖已发布 v1.0.1 build 65。
 - **v1.0.1 是已发布完整版**，包含自 v1.0.0 以来的全部改进：DxO PureRAW 原文件/副本交接、默认关闭的可选可信连拍分组（500 张/相似度 0.75）、界面设置持久化与恢复默认、GitHub 更新检查、RAF 高质量优先直出与相邻预取、Bayer 稳定 zoom 直出 full 与空闲 full 预取、放大切图跟随对焦点且不延迟跳动、对比模式按原图比例缩放/鼠标与双指平移修复、EV/对比按钮命中区与边界反馈、自动聚焦新建文件夹、常用快捷键与应用内快捷键说明（⌘/）。
 - 有明确用户价值的一组改动可以发 **1.0.x** 小版本；上传发布时默认在上次外部版本末位 +0.0.1（本次按用户指定为 v1.0.2，不递增外部版本），内部构建号随每次构建递增。
 ## 历史更新（v0.42.0，已并入 v1.0.1）
@@ -267,7 +267,7 @@ LICENSES/                第三方许可
 ## Gate 5C 发布状态、隐私与日志
 
 - **当前发布为 ad-hoc 签名、未公证**（本机无 Developer ID identity；`codesign -dv` Signature=adhoc, TeamIdentifier=not set）。右侧「仍要打开」/右键打开说明继续有效；`spctl` 在本机 accepted 只因 `override=security disabled`，不等于公证。
-- **Gate5E 最终记录**：[Gate5E-最终验收与发布步骤](docs/Gate5E-最终验收与发布步骤.md)；**v1.0.2 build 66** 仍为待上传产物（未 push/未上传/未 tag/未合并 main）。真正干净 macOS 14 未做；`/opt/homebrew` 移动因权限失败，改用 sandbox deny-read `/opt/homebrew` 验证 DMG app（ExifTool 13.55 读 canon.cr3 成功、文件夹打开/正常退出 rc=0），属于替代证据；GUI 核心手工项未做。
+- **Gate5E 最终记录**：[Gate5E-最终验收与发布步骤](docs/Gate5E-最终验收与发布步骤.md)；Gate5E 当时 v1.0.2 产物/哈希已被本轮含 P1/P2 的 v1.0.2 build 66 重建取代（新 SHA 见上）。真正干净 macOS 14 未做；`/opt/homebrew` 移动因权限失败，改用 sandbox deny-read `/opt/homebrew` 验证 DMG app（ExifTool 13.55 读 canon.cr3 成功、文件夹打开/正常退出 rc=0），属于替代证据；GUI 核心手工项未做。
 - 发布说明：[Release Notes v1.0.2](docs/Release-Notes-v1.0.2.md)。未完成项和手工风险如实列出。
 - **Gate5D 发布收尾版本为 v1.0.2 build 66**（本次未上传/push）：`dist/FramePick-1.0.2-arm64.dmg` SHA256 `063a655883bbd0cd31880c45fd6a65b1221f749015518376823783802e25192b`；已发布的 v1.0.1 build 65 本地旧资产未覆盖。DMG 含 Applications 链接，无 InternalTest 水印；InternalTest 打包拒绝；app 全部 Mach-O 为 arm64，`otool -L` 无 `/opt/homebrew`/`/usr/local` 硬路径（移除了 ExifTool 的两个可选 LZMA/Brotli XS codec 以自包含）。最终 DMG 内 ExifTool 13.55 已实测读取 Sony/Canon R/R6/Nikon/Fuji S5000/OM/Panasonic EXIF/镜头/对焦字段。GUI 手工项对比/对焦、只读 XMP 提示、冲突二次确认、退出未落盘、ENOSPC GUI 未做；无真正干净 macOS 14 机器验证。详见 [Gate5D 发布收尾记录](docs/Gate5D-发布收尾记录.md)。
 - **隐私**：不上传照片/不收集路径、无自动遥测；更新检查不自动上传照片；诊断日志仅 InternalTest/Debug opt-in，Release 不读取/不输出 TRACE，Release 零 YUZE_* 字符串；InternalTest trace 把绝对路径 token 脱敏为 basename（空格/中文/Unicode 路径测试通过）。`failureDetails`/XMP stderr 敏感路径走 `PathRedactor`。
