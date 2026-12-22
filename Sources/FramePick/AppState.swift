@@ -242,18 +242,35 @@ final class AppState: ObservableObject {
     /// Gate 2 normal quit: cancel and await every task, wait for the current transfer
     /// item after cooperative cancellation, and flush XMP through the single actor.
     func prepareToQuitAsync() async {
-        let tasks = cancelAllOwnedTasks()
-        await withTaskGroup(of: Void.self) { group in
-            for t in tasks { group.addTask { _ = await t.value } }
-        }
-        await thumbnailService.cancelAllAndWait()
-        burstCoordinator.cancelScan()
-        xmpCoordinator.cancelPendingWork()
-        _ = await transferCoordinator.cancelAndWaitForTransferIfActive()
         quitFlushFailureMessage = nil
-        let result = await XMPWriteCoordinator.shared.flushAndReport(timeoutSeconds: 5.0)
-        if result.failed > 0 || result.timedOut {
-            quitFlushFailureMessage = "部分 XMP 评分尚未写入（失败 \(result.failed) 项\(result.timedOut ? "，等待超时" : "")）。照片原文件不受影响。"
+        let prep = Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            let tasks = self.cancelAllOwnedTasks()
+            await withTaskGroup(of: Void.self) { group in
+                for t in tasks { group.addTask { _ = await t.value } }
+            }
+            await self.thumbnailService.cancelAllAndWait()
+            self.burstCoordinator.cancelScan()
+            self.xmpCoordinator.cancelPendingWork()
+            _ = await self.transferCoordinator.cancelAndWaitForTransferIfActive()
+            let result = await XMPWriteCoordinator.shared.flushAndReport(timeoutSeconds: 5.0)
+            if result.failed > 0 || result.timedOut {
+                self.quitFlushFailureMessage = "部分 XMP 评分尚未写入（失败 \(result.failed) 项\(result.timedOut ? "，等待超时" : "")）。照片原文件不受影响。"
+            }
+        }
+        let timedOut = await withTaskGroup(of: Bool.self) { group -> Bool in
+            group.addTask { await prep.value; return false }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+                return true
+            }
+            let first = await group.next() ?? true
+            group.cancelAll()
+            return first
+        }
+        if timedOut {
+            prep.cancel()
+            quitFlushFailureMessage = "退出准备超时（12 秒）：可能仍有网络卷扫描、ExifTool 或文件传输未结束。已完成的复制项目保留，可返回应用等待或重试。"
         }
     }
 
@@ -264,6 +281,12 @@ final class AppState: ObservableObject {
         didBootstrap = true
         if let notice = AppConfigStore.shared.takePendingConfigNotice() {
             setTransferNotice(notice)
+        }
+        if let journal = FileOps.loadUnfinishedTransferJournal() {
+            FileOps.cleanupStaleParts(for: journal)
+            let names = journal.entries.prefix(3).map { URL(fileURLWithPath: $0.placed).lastPathComponent }.joined(separator: "、")
+            setTransferNotice("检测到上次未完成文件传输记录（\(journal.entries.count) 项：\(names)…）；已清理 .part 临时文件，已复制项目保留，请检查目标目录并决定保留或撤销。")
+            FileOps.clearTransferJournal()
         }
         let env = ProcessInfo.processInfo.environment
         if AppConfigStore.shared.config.autoCheckUpdates {
@@ -521,10 +544,11 @@ final class AppState: ObservableObject {
         prepareFolderTree(for: url, gen: gen)
 
         folderScanTask = Task { [weak self] in
-            let scan = await Task.detached(priority: .userInitiated) {
+            let scanTask = Task.detached(priority: .userInitiated) {
                 AppState.scanFolder(url)
-            }.value
-            guard let self = self, gen == self.folderGeneration else { return }
+            }
+            let scan = await withTaskCancellationHandler(operation: { await scanTask.value }, onCancel: { scanTask.cancel() })
+            guard !Task.isCancelled, let self = self, gen == self.folderGeneration else { return }
             self.allFiles = scan.files
             self.files = self.filterURLs(scan.files)
             self.subfolders = scan.folders

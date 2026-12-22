@@ -5,6 +5,7 @@ import Darwin
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let topBarMonitor = TopBarMonitor()
+    private var terminationInProgress = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         topBarMonitor.install()
@@ -15,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// cancels+awaits tasks and flushes XMP, then replies normally (no _exit).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let state = AppState.shared else { return .terminateNow }
+        if terminationInProgress { return .terminateCancel }
         if state.isTransferActive {
             let alert = NSAlert()
             alert.alertStyle = .warning
@@ -24,16 +26,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert.addButton(withTitle: "继续等待")
             guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
         }
+        terminationInProgress = true
         Task { @MainActor in
             await state.prepareToQuitAsync()
             if let message = state.quitFlushFailureMessage {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
-                alert.messageText = "退出前 XMP 写入未完成"
-                alert.informativeText = message + "\n仍要退出，还是返回应用稍后重试？"
-                alert.addButton(withTitle: "仍然退出")
+                alert.messageText = "退出前收尾未完成"
+                alert.informativeText = message + "\n默认返回应用稍后重试；也可以仍然退出。"
                 alert.addButton(withTitle: "返回应用")
-                if alert.runModal() != .alertFirstButtonReturn {
+                alert.addButton(withTitle: "仍然退出")
+                if alert.runModal() == .alertFirstButtonReturn {
+                    self.terminationInProgress = false
                     NSApp.reply(toApplicationShouldTerminate: false)
                     return
                 }

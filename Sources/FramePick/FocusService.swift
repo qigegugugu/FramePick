@@ -155,12 +155,27 @@ actor FocusService {
             for (k, v) in invocation.env { env[k] = v }
             p.environment = env
         }
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = Pipe()
-        do { try p.run() } catch { return nil }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
+        // ExifTool has no cooperative cancel hook: run with a real temp file, poll it
+        // with a timeout and terminate the subprocess on timeout/cancellation.
+        let tmp = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("framepick-exiftool-\(UUID().uuidString).json")
+        guard FileManager.default.createFile(atPath: tmp.path, contents: nil),
+              let outHandle = try? FileHandle(forWritingTo: tmp) else { return nil }
+        p.standardOutput = outHandle
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { try? outHandle.close(); try? FileManager.default.removeItem(at: tmp); return nil }
+        let deadline = Date().addingTimeInterval(8.0)
+        while p.isRunning && Date() < deadline && !Task.isCancelled { Thread.sleep(forTimeInterval: 0.03) }
+        if p.isRunning || Task.isCancelled {
+            p.terminate()
+            p.waitUntilExit()
+            try? outHandle.close(); try? FileManager.default.removeItem(at: tmp)
+            return nil
+        }
         p.waitUntilExit()
+        try? outHandle.close()
+        let data = (try? Data(contentsOf: tmp)) ?? Data()
+        try? FileManager.default.removeItem(at: tmp)
         guard let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
               let dict = arr.first else { return nil }
 

@@ -33,6 +33,19 @@ struct TransferOutcome: Equatable {
     var transferred: [URL] { pairs.map(\.original) }
 }
 
+struct TransferJournal: Codable, Equatable {
+    struct Entry: Codable, Equatable {
+        let original: String
+        let placed: String
+        var state: String // inProgress | completed | failed
+    }
+    let version: Int
+    let createdAt: Double
+    let move: Bool
+    let target: String
+    var entries: [Entry]
+}
+
 struct RenameOutcome: Equatable {
     let original: URL
     let placed: URL
@@ -73,6 +86,33 @@ struct FileUndoRecord {
 /// overwrite existing names, handle XMP sidecars with photos, and record exact pairs
 /// suitable for the Undo stack. Nothing here ever writes to RAW/JPEG bytes.
 enum FileOps {
+    static var transferJournalURL: URL {
+        AppConfigStore.supportDirectory.appendingPathComponent("transfer-journal.json")
+    }
+
+    static func loadUnfinishedTransferJournal(at url: URL = FileOps.transferJournalURL) -> TransferJournal? {
+        guard let data = try? Data(contentsOf: url), let j = try? JSONDecoder().decode(TransferJournal.self, from: data),
+              j.version == 1 else { return nil }
+        return j
+    }
+
+    static func clearTransferJournal(at url: URL = FileOps.transferJournalURL) {
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    static func cleanupStaleParts(for journal: TransferJournal) {
+        let fm = FileManager.default
+        for e in journal.entries where e.state != "completed" && !e.placed.isEmpty {
+            let dst = URL(fileURLWithPath: e.placed)
+            let dir = dst.deletingLastPathComponent()
+            let prefix = ".\(dst.lastPathComponent)."
+            if let names = try? fm.contentsOfDirectory(atPath: dir.path) {
+                for n in names where n.hasPrefix(prefix) && n.hasSuffix(".part") {
+                    try? fm.removeItem(at: dir.appendingPathComponent(n))
+                }
+            }
+        }
+    }
     static func validName(_ raw: String) -> String? {
         let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != ".", name != ".." else { return nil }
@@ -95,7 +135,8 @@ enum FileOps {
     /// size verification and atomic rename to final path. Failure/cancel cleans up
     /// staged files; completed items stay recorded for Undo. Never overwrites a name.
     static func performTransfer(_ urls: [URL], to folder: URL, move: Bool,
-                                progress: (@Sendable (Int, Int) -> Void)? = nil) -> TransferOutcome {
+                                progress: (@Sendable (Int, Int) -> Void)? = nil,
+                                journalURL: URL? = nil) -> TransferOutcome {
         let fm = FileManager.default
         let folderIsDir = (try? folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
         guard fm.fileExists(atPath: folder.path), folderIsDir, fm.isWritableFile(atPath: folder.path) else {
@@ -106,6 +147,15 @@ enum FileOps {
         var failed = 0
         var cancelled = false
         var failureDetails: [String] = []
+        var journal = TransferJournal(version: 1, createdAt: Date().timeIntervalSince1970,
+                                      move: move, target: folder.path, entries: [])
+        func persistJournal() {
+            guard let url = journalURL else { return }
+            try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+            try? enc.encode(journal).write(to: url, options: .atomic)
+        }
+        persistJournal()
         let total = urls.count
         var processed = 0
         for src in urls {
@@ -128,6 +178,8 @@ enum FileOps {
                         repeat { dst = folder.appendingPathComponent(ext.isEmpty ? "\(base)-\(n)" : "\(base)-\(n).\(ext)"); n += 1 } while fm.fileExists(atPath: dst.path)
                     }
                 }
+                journal.entries.append(TransferJournal.Entry(original: src.path, placed: dst.path, state: "inProgress"))
+                persistJournal()
                 let mainPart = try stagedCopy(src, to: dst)
                 var sidePart: URL?
                 let dstSidecar = RatingStore.xmpURL(for: dst)
@@ -147,6 +199,8 @@ enum FileOps {
                 for p in [mainPart, sidePart].compactMap({ $0 }) { try? fm.removeItem(at: p) }
                 pairs.append(FileOpPair(original: src, placed: dst))
                 if sidePart != nil { pairs.append(FileOpPair(original: srcSidecar, placed: dstSidecar)) }
+                journal.entries[journal.entries.count - 1].state = "completed"
+                persistJournal()
                 if move {
                     do { try fm.removeItem(at: src) } catch {
                         failed += 1
@@ -162,9 +216,19 @@ enum FileOps {
             } catch {
                 failed += 1
                 failureDetails.append("\(src.lastPathComponent): \(error.localizedDescription)")
+                if journal.entries.last?.original != src.path {
+                    journal.entries.append(TransferJournal.Entry(original: src.path, placed: "", state: "failed"))
+                } else if !journal.entries.isEmpty {
+                    journal.entries[journal.entries.count - 1].state = "failed"
+                }
+                persistJournal()
             }
             processed += 1
             progress?(processed, total)
+        }
+        if let url = journalURL {
+            if failed == 0 && !cancelled { try? fm.removeItem(at: url) }
+            else { persistJournal() }
         }
         return TransferOutcome(pairs: pairs, failed: failed, cancelled: cancelled, failureDetails: failureDetails)
     }
@@ -213,8 +277,14 @@ enum FileOps {
                     try fm.moveItem(at: ox, to: nx)
                     pairs.append(FileOpPair(original: ox, placed: nx))
                 } catch {
-                    // Main rename succeeded; leave sidecar where it is and report warning
-                    // via pair list (AppState notice could inspect); no rollback.
+                    // Sidecar rename failed: try to roll back the main rename so the
+                    // photo and its metadata never point at different basenames.
+                    do {
+                        try fm.moveItem(at: dest, to: url)
+                        return .failure(.underlying("XMP sidecar 重命名失败，已回滚主文件：\(error.localizedDescription)"))
+                    } catch {
+                        return .failure(.underlying("XMP sidecar 重命名失败，且主文件回滚失败（主文件在 \(dest.lastPathComponent)）：\(error.localizedDescription)"))
+                    }
                 }
             }
             return .success(RenameOutcome(original: url, placed: dest, isDirectory: isDir, pairs: pairs))

@@ -24,6 +24,14 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks" "$APP/Contents/Resources/LICENSES"
 cp "$BIN_DIR/FramePick" "$APP/Contents/MacOS/FramePick"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+if [ "${FRAMEPICK_INTERNAL_TESTING:-0}" = "1" ]; then
+    # Internal-only test build: distinct bundle id/name + watermark so it can never
+    # be mistaken for or packaged as the Release app.
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.yuze.culler.internaltest" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName FramePick InternalTest" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleName FramePick InternalTest" "$APP/Contents/Info.plist"
+    printf 'INTERNAL TEST BUILD — includes YUZE_* test hooks. DO NOT DISTRIBUTE.\n' > "$APP/Contents/Resources/INTERNAL_TEST_BUILD.txt"
+fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 cp -R LICENSES/. "$APP/Contents/Resources/LICENSES/"

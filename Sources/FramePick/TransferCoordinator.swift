@@ -51,12 +51,12 @@ final class TransferCoordinator: ObservableObject {
         let title = "\(verb) \(urls.count) 项 → \(folder.lastPathComponent)"
         transferProgress = TransferProgress(done: 0, total: urls.count, title: title)
         let task = Task.detached(priority: .userInitiated) { () -> TransferOutcome in
-            FileOps.performTransfer(urls, to: folder, move: move) { done, total in
+            FileOps.performTransfer(urls, to: folder, move: move, progress: { done, total in
                 Task { @MainActor [weak self] in
                     guard let self = self, self.transferProgress != nil else { return }
                     self.transferProgress = TransferProgress(done: done, total: total, title: title)
                 }
-            }
+            }, journalURL: FileOps.transferJournalURL)
         }
         activeTransferTask = task
         Task { [weak self, weak host] in

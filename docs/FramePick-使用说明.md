@@ -564,3 +564,11 @@ v0.40.0 是自用版结构收尾最后一轮：核心看图/选片/XMP/文件管
 - **XMP sidecar 命名**：统一 `<照片基名>.xmp`（例如 `DSC0001.ARW` → `DSC0001.xmp`），与 Adobe Lightroom/Bridge 同名 sidecar 约定对齐。**RAW+JPEG 同基名（`DSC0001.ARW` 与 `DSC0001.JPG`）有意共用同一 sidecar**；若需要两套独立评分，请使用不同基名。`RatingStore.sharesSidecar(_:_:)` 有测试固化该策略。
 - **打开新文件夹**：旧文件夹的扫描、预取、full/focus prefetch 与缩略图 generation 都会被取消/失效，旧结果不能写入新文件夹状态。
 - **连拍旧实现**：`BurstGrouper` 的 mtime 分组及其 `keepOnlyInBurst/trashOtherBurstPeers/confirmTrashBurstPeers` 入口当前无可达 UI 调用（仅保留源码与登记）；删除/清理留待 Gate 3，不在 Gate 2 扩大范围。
+
+## Gate 2.5：退出安全、XMP 指纹与传输 journal
+
+- **退出**：`terminationInProgress` 防止重复 Cmd-Q；`prepareToQuitAsync` 有 12 秒总超时，超时/ XMP 写入未完成时弹窗默认“返回应用”，仅用户明确选择才“仍然退出”；ExifTool 子进程 8 秒 timeout 会 terminate。
+- **XMP**：同一路径的快速连续评分/旗标/颜色写入会合并为最新快照，不把自身写入误报为外部冲突；真实外部修改仍按指纹冲突拒绝覆盖。写失败/超时会明确提示，默认返回应用。
+- **传输 journal**：生产传输会把计划/状态写到 Application Support 的 `transfer-journal.json`（成功删除，失败/取消保留），启动时检测并提示，清理未完成项的 `.part` 临时文件（只清理 `.part`，不自动删除已复制照片）；失败保留完整 `failureDetails`，UI 只摘要前两条。
+- **InternalTest**：build_internal_test_app 构建 `FramePick-InternalTest.app`（bundle id `local.yuze.culler.internaltest` + `INTERNAL_TEST_BUILD.txt` 水印）；`package_release.sh` 拒绝 InternalTest 或非 `local.yuze.culler` 的 app。
+- **Release 白名单**：23 个只读 `YUZE_*` 仍允许，破坏性 hook 为 0；`YUZE_TRACE` 仍为只读调试输出（后续可再脱敏）。

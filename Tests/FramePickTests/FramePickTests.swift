@@ -869,6 +869,20 @@ final class FramePickTests: XCTestCase {
         let result = await coord.flush()
         XCTAssertEqual(result.failed, 1)
         XCTAssertEqual(RatingStore.readMetadata(for: [raw])[raw.path]?.rating, 2)
+
+        // Rapid consecutive rating/flag/color edits: all queued with the same on-disk
+        // fingerprint must coalesce and NOT be reported as an external conflict.
+        let raw2 = dir.appendingPathComponent("DSC00004.ARW"); try touch(raw2)
+        let fp = RatingStore.fingerprint(for: raw2) // missing
+        var a = PhotoMarks(); a.rating = 1
+        _ = await coord.enqueue(url: raw2, marks: a, debounceNanoseconds: 250_000_000, expectedFingerprint: fp)
+        a.rating = 2; _ = await coord.enqueue(url: raw2, marks: a, debounceNanoseconds: 250_000_000, expectedFingerprint: fp)
+        a.flag = .pick; _ = await coord.enqueue(url: raw2, marks: a, debounceNanoseconds: 250_000_000, expectedFingerprint: fp)
+        a.color = .red; _ = await coord.enqueue(url: raw2, marks: a, debounceNanoseconds: 250_000_000, expectedFingerprint: fp)
+        let rapid = await coord.flush()
+        XCTAssertEqual(rapid.failed, 0)
+        let finalMarks = RatingStore.readMetadata(for: [raw2])[raw2.path] ?? PhotoMarks()
+        XCTAssertEqual(finalMarks.rating, 2); XCTAssertEqual(finalMarks.flag, .pick); XCTAssertEqual(finalMarks.color, .red)
     }
 
     func testXMPSharedBasenamePolicyAndUnknownFieldsPreserved() throws {
@@ -908,7 +922,42 @@ final class FramePickTests: XCTestCase {
         XCTAssertFalse(fail.failureDetails.isEmpty)
         XCTAssertTrue(FileManager.default.fileExists(atPath: raw.path))
     }
+
+
+    func testTransferJournalRecordsFailureAndCleansStaleParts() throws {
+        let fm = FileManager.default
+        let src = try tempDir("framepick-journal-src")
+        let dst = try tempDir("framepick-journal-dst")
+        let journalURL = try tempDir("framepick-journal-file").appendingPathComponent("transfer-journal.json")
+        let raw = src.appendingPathComponent("DSC00005.ARW"); try Data(repeating: 1, count: 64).write(to: raw)
+        // Failure case: a missing source keeps a journal with a failed entry.
+        let missing = src.appendingPathComponent("MISSING.ARW")
+        let failed = FileOps.performTransfer([missing], to: dst, move: true, journalURL: journalURL)
+        XCTAssertGreaterThan(failed.failed, 0)
+        let pending = FileOps.loadUnfinishedTransferJournal(at: journalURL)
+        XCTAssertNotNil(pending)
+        XCTAssertTrue(pending?.entries.contains { $0.state == "failed" } ?? false)
+        // stale .part cleanup (constructed journal record) removes only .part files.
+        let readonly = dst.appendingPathComponent("ro", isDirectory: true)
+        try fm.createDirectory(at: readonly, withIntermediateDirectories: true)
+        try Data([9]).write(to: readonly.appendingPathComponent("user.txt"))
+        let stale = readonly.appendingPathComponent(".DSC00005.ARW.UUID.part"); try Data([8]).write(to: stale)
+        let staleJournal = TransferJournal(version: 1, createdAt: 0, move: false, target: readonly.path,
+                                           entries: [.init(original: raw.path, placed: readonly.appendingPathComponent("DSC00005.ARW").path, state: "inProgress")])
+        FileOps.cleanupStaleParts(for: staleJournal)
+        XCTAssertFalse(fm.fileExists(atPath: stale.path))
+        XCTAssertTrue(fm.fileExists(atPath: readonly.appendingPathComponent("user.txt").path))
+        FileOps.clearTransferJournal(at: journalURL)
+        XCTAssertNil(FileOps.loadUnfinishedTransferJournal(at: journalURL))
+
+        // Success case removes journal.
+        let okDst = dst.appendingPathComponent("ok", isDirectory: true); try fm.createDirectory(at: okDst, withIntermediateDirectories: true)
+        let ok = FileOps.performTransfer([raw], to: okDst, move: false, journalURL: journalURL)
+        XCTAssertEqual(ok.failed, 0)
+        XCTAssertNil(FileOps.loadUnfinishedTransferJournal(at: journalURL))
+    }
 }
+
 
 
 
