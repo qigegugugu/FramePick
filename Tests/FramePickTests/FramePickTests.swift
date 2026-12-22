@@ -1038,7 +1038,40 @@ final class FramePickTests: XCTestCase {
         let missing = URL(fileURLWithPath: "/definitely/not/a/raw/file.ARW")
         XCTAssertFalse(AppleRawRenderer.shared.supports(missing))
     }
+
+
+    func testCanonEOSRUsesNeutralGPUNotSonyBaseline() {
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Canon", model: "EOS R"))
+        XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .neutral)
+        XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .sony)
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "SONY", model: "ILCE-7S"), .sony)
+    }
+
+    func testCanonCR3OptionalLocalFixture() throws {
+        guard let path = ProcessInfo.processInfo.environment["FRAMEPICK_CANON_CR3_FILE"], !path.isEmpty else {
+            throw XCTSkip("SKIP Canon CR3: set FRAMEPICK_CANON_CR3_FILE to a local/public test CR3 (never commit)")
+        }
+        let url = URL(fileURLWithPath: path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        let info = DecodeService.rawInspection(url)
+        XCTAssertEqual(info?.ok, true)
+        XCTAssertEqual(info?.supportsGPU, true, "standard Canon CR3 Bayer should be accepted by inspect")
+        XCTAssertEqual(CameraExposureProfile.calibrated(forMake: info?.make ?? "", model: info?.model ?? ""), nil)
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: info?.make ?? "", model: info?.model ?? ""), .neutral)
+        XCTAssertTrue(GPURawRenderer.shared.supports(url), "uncalibrated Bayer is allowed through neutral GPU path")
+        let preview = DecodeService.extractPreview(url)
+        XCTAssertNotNil(preview)
+        XCTAssertEqual(preview?.flip, info?.flip, "preview flip must match inspect flip")
+        let tex = GPURawRenderer.shared.renderTexture(url, maxPixel: 512, usmEnabled: false)
+        XCTAssertNotNil(tex, "Canon CR3 neutral GPU final texture must be non-nil")
+        if let tex = tex {
+            XCTAssertGreaterThan(tex.width, 0); XCTAssertGreaterThan(tex.height, 0)
+            XCTAssertLessThanOrEqual(max(tex.width, tex.height), 514)
+        }
+    }
 }
+
 
 
 

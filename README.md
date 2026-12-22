@@ -232,6 +232,11 @@ docs/                    使用说明、开发说明、截图与历史记录
 LICENSES/                第三方许可
 ```
 
+## Gate 4.5 Canon CR3 专项（本地公开样本诊断）
+
+已用公网 Photoprism 示例 Canon EOS R CR3（仅 `/tmp` 本地测试，不入库、不提交）验证：`cb_inspect_raw` gpu=1、flip=0、Bayer unpack/decode yes；Gate4A 原先禁用未校准 Canon GPU，改走 Apple RAW（zoom 417ms / full 835ms、首屏 6720×4482 与最终 4480 不一致）。修复后未校准 Bayer 走 **neutral GPU tone**（LibRaw black/white/preMul/rgbCam，不含 Sony 专用 gain/S 曲线/饱和度）：首屏 111ms、zoom 15ms、full 101ms、首屏/最终一致 6742×4498。详细诊断/测试见 [Gate4.5 Canon CR3 报告](docs/Gate4.5-Canon-CR3专项诊断与修复.md)。
+**未做 Canon 曝光/色调数值校准**；neutral 是安全高质量 GPU 路径。Canon R6/其他 CR3/CRAW/双像素、非 Sony 其他品牌仍缺样本/未验证。
+
 ## Gate 4A 跨相机曝光策略
 
 - **Sony 基线保留**（GPU gain `2.15` / `toneGain 0.99` / `contrastK 0.90` / `tonePivot 0.42` / `saturation 1.08`；CPU `no_auto_bright=1, bright=2.1, gamm 1/2.4, 12.92`）。
