@@ -1133,6 +1133,14 @@ final class FramePickTests: XCTestCase {
                             "Apple RAW path must produce a texture when supported")
         }
         XCTAssertNil(GPURawRenderer.shared.render(url, maxPixel: 512), "GPU must remain blocked")
+        // CPU half fallback exists and is bounded (does not wait for GPU/Apple); this is
+        // the real fallback for S5000 and is labeled "CPU 回退 · 非标准 RAW" in the UI.
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let cpu = DecodeService.decodeRawFull(url, halfSize: true)
+        let dt = CFAbsoluteTimeGetCurrent() - t0
+        XCTAssertNotNil(cpu, "CPU half fallback should produce a degraded final image")
+        XCTAssertGreaterThan(cpu?.width ?? 0, 1000)
+        XCTAssertLessThan(dt, 10, "CPU half fallback must not wait for a 30s GPU/Apple retry")
     }
 }
 

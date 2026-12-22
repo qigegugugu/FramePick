@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 OUT="${FRAMEPICK_UI_OUT:-/tmp/framepick-ui}"
 PY="${FRAMEPICK_PYTHON:-$(command -v python3 || true)}"
 BASE="${FRAMEPICK_UI_BASELINE:-docs/ui-baseline}"
-THRESH="${FRAMEPICK_UI_DIFF_THRESHOLD:-18}"
+THRESH="${FRAMEPICK_UI_DIFF_THRESHOLD:-15}"
 mkdir -p "$OUT"
 APP="${FRAMEPICK_UI_APP:-build/FramePick-InternalTest.app/Contents/MacOS/FramePick}"
 [ -x "$APP" ] || { echo "missing $APP; run ./scripts/build_internal_test_app.sh first (Release app has no test hooks)"; exit 1; }
@@ -67,6 +67,7 @@ if [ -x "$PY" ] && ls "$OUT"/*.png >/dev/null 2>&1; then
 import os, sys, glob
 from PIL import Image, ImageChops, ImageStat
 out, base, threshold = sys.argv[1], sys.argv[2], float(sys.argv[3])
+channel_threshold = float(os.environ.get('FRAMEPICK_UI_CHANNEL_THRESHOLD', '22'))
 rc = 0
 for p in sorted(glob.glob(os.path.join(out, '*.png'))):
     name = os.path.basename(p); bp = os.path.join(base, name)
@@ -77,8 +78,10 @@ for p in sorted(glob.glob(os.path.join(out, '*.png'))):
         a = a.resize((800, round(a.height * 800 / a.width)), Image.LANCZOS)
         if a.size != b.size: b = b.resize(a.size, Image.LANCZOS)
         diff = sum(ImageStat.Stat(ImageChops.difference(a, b)).mean) / 3.0
-        status = 'PASS' if diff <= threshold else 'DIFF'
-        print(f'{status} {name} mean_abs_diff={diff:.2f} threshold={threshold}')
+        st = ImageStat.Stat(ImageChops.difference(a, b)).mean
+        channel = max(st)
+        status = 'PASS' if diff <= threshold and channel <= channel_threshold else 'DIFF'
+        print(f'{status} {name} mean_abs_diff={diff:.2f} max_channel_diff={channel:.2f} threshold={threshold}/{channel_threshold}')
         if status == 'DIFF': rc = 1
     except Exception as e:
         print(f'ERROR {name}: {e}'); rc = 1

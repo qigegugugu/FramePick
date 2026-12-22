@@ -1893,6 +1893,17 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Gate4D: for a nonstandard RAW with neither GPU nor Apple RAW, CPU LibRaw is a
+    /// real fallback but must not be advertised as the normal "RAW 色彩" success path.
+    private func cpuFallbackLabel(_ url: URL) -> String {
+        if let info = DecodeService.rawInspection(url),
+           CameraExposureProfile.isGPUBlocked(make: info.make, model: info.model),
+           !AppleRawRenderer.shared.supports(url) {
+            return "CPU 回退 · 非标准 RAW"
+        }
+        return "RAW 色彩"
+    }
+
     private func applyRawHalf(_ rawHalf: CGImage, url: URL) {
         let fullW = rawHalf.width * 2
         let fullH = rawHalf.height * 2
@@ -1908,7 +1919,7 @@ final class AppState: ObservableObject {
         rawFullURL = nil
         fastPreviewActive = false
         lastFramePresentedAt = CFAbsoluteTimeGetCurrent()
-        statusText = "\(fullW) × \(fullH) · RAW 色彩"
+        statusText = "\(fullW) × \(fullH) · \(cpuFallbackLabel(url))"
         if !viewer.isFit { ensureFullRawForCurrent() }
         startPrefetch()
     }
@@ -2012,7 +2023,7 @@ final class AppState: ObservableObject {
         rawFullTask?.cancel()
         rawFullTask = nil
         lastFramePresentedAt = CFAbsoluteTimeGetCurrent()
-        statusText = "\(raw.width) × \(raw.height) · RAW 色彩"
+        statusText = "\(raw.width) × \(raw.height) · \(cpuFallbackLabel(url))"
         startPrefetch()
     }
 
