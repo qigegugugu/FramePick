@@ -681,6 +681,8 @@ final class AppState: ObservableObject {
     /// and the normal full image for JPEGs.
     func compareImage(for url: URL) async -> (image: CGImage, pixelSize: CGSize)? {
         if RAWFormats.isRAW(url) {
+            // P2-1: compare grid intentionally uses small embedded-JPEG previews for
+            // uncalibrated Bayer (gpuRawFit returns nil); do not decode Apple RAW/full per tile.
             if let gpu = await decode.gpuRawFit(for: url, priority: .userInitiated) { return (gpu.image, gpu.pixelSize) }
             if let fast = await decode.fitPreview(for: url, priority: .userInitiated) { return (fast.image, fast.pixelSize) }
             return nil

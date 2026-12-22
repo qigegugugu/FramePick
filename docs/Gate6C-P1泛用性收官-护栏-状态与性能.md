@@ -49,8 +49,9 @@ previewOnlyLabel(width:height:appleSupported:)
 用 9 个现代 Bayer 样本（OM-1/Z6/G9/5D4/M200/R6 Mark III RAW+CRAW/GR3/DJI）在 `/tmp/gate6c-nine` 下，启动 InternalTest，`YUZE_START_COMPARE_INDICES=0,1,2,3,4,5,6,7,8`、`YUZE_GPU_TIMING=1`：
 
 - 20s 观察：进程存活；**峰值 RSS 751,552 KB（约 734 MB）**；
-- 日志只出现 3 条 AppleRender TIMING（5D4 328ms、M200 418ms、R6M3 CRAW 536ms）；**20s 内未完成全部 9 张，不能宣称 9 图性能通过**；
-- 这是 Apple RAW 现代 Bayer 在 9 图对比下的真实限制，未把不完整测量当 PASS。
+- 日志只出现 3 条 AppleRender TIMING（5D4 328ms、M200 418ms、R6M3 CRAW 536ms）。
+- **更正（P2-1 复查）**：3 条 AppleRender 是当前主图/预取触发，不是 9 格对比；`compareImage` 对非 Sony 调 `gpuRawFit` 时因 `GPURawRenderer.supports=false` 返回 nil，随后走 `fitPreview` 的嵌入 JPEG 预览，**本来就不会每格 Apple RAW/full**。P2-1 用同样 9 样本、6s 后截图（`/tmp/gate6c-nine-fast.png`）确认 **9 个格子全部已显示**；之前“20s 只完成 3/9”是误把 AppleRender 日志当全格进度，不是对比性能失败。
+- 9 图内存峰仍约 734 MB（含主图/预取/缓存）；其可接受性仍受 96MP/多窗口限制约束。
 
 ### 两窗口
 
