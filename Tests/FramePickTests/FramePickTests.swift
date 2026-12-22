@@ -1170,7 +1170,7 @@ final class FramePickTests: XCTestCase {
             throw XCTSkip("SKIP Gate4.6 diagnostic: set FRAMEPICK_RAW_DIAG_DIR to a local sample folder")
         }
         let urls = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil)
-            .filter { ["cr3","cr2","nef","raf","orf","rw2","arw","dng"].contains($0.pathExtension.lowercased()) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .filter { ["cr3","cr2","nef","raf","orf","rw2","arw","dng","crw","nrw","sr2","srf"].contains($0.pathExtension.lowercased()) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         for url in urls {
             guard let info = DecodeService.rawInspection(url), info.ok else { print("DIAG \(url.lastPathComponent) FAILED inspect"); continue }
             guard let preview = DecodeService.extractPreview(url),
@@ -1225,7 +1225,34 @@ final class FramePickTests: XCTestCase {
         XCTAssertTrue(safe.contains("42ms"))
         XCTAssertEqual(PathRedactor.redact("/Users/me/My Photos/假期/鸟 2.xmp"), "鸟 2.xmp")
     }
+
+
+    func testAppleRawOrientationForXTransAndIPhoneOptional() throws {
+        guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_GATE6A_APPLE_DIR"], !dirPath.isEmpty else {
+            throw XCTSkip("SKIP Gate6A-1 Apple orientation: set FRAMEPICK_GATE6A_APPLE_DIR")
+        }
+        let dir = URL(fileURLWithPath: dirPath)
+        for name in ["fuji_xt4.raf", "apple_iphone12pro.dng"] {
+            let url = dir.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("missing \(name)") }
+            guard let info = DecodeService.rawInspection(url), info.ok else { XCTFail("inspect \(name)"); continue }
+            guard AppleRawRenderer.shared.supports(url) else { XCTFail("Apple RAW unsupported \(name)"); continue }
+            let fit = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
+            let zoom = AppleRawRenderer.shared.renderTexture(url, maxPixel: 2560, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
+            let full = AppleRawRenderer.shared.renderTexture(url, maxPixel: nil, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
+            print("APPLE_ORIENT \(name) flip=\(info.flip) dims=\(info.width)x\(info.height) fit=\(fit?.width ?? 0)x\(fit?.height ?? 0) zoom=\(zoom?.width ?? 0)x\(zoom?.height ?? 0) full=\(full?.width ?? 0)x\(full?.height ?? 0)")
+            XCTAssertNotNil(fit); XCTAssertNotNil(zoom); XCTAssertNotNil(full)
+            if info.flip == 6 {
+                // portrait raw must come out portrait (oriented dimensions swapped)
+                XCTAssertLessThan(fit?.width ?? 0, fit?.height ?? 0, "flip=6 fit must be portrait")
+                XCTAssertLessThan(full?.width ?? 0, full?.height ?? 0, "flip=6 full must be portrait")
+            } else {
+                XCTAssertGreaterThan(fit?.width ?? 0, fit?.height ?? 0, "X-T4 landscape should stay landscape")
+            }
+        }
+    }
 }
+
 
 
 
