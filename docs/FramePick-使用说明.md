@@ -588,4 +588,4 @@ Gate4B 已通过 Swift 层测试：生成 JPEG 的 ImageIO 读取/downscale；CC
 
 ## Gate 4.6 跨品牌样本级校准
 
-本地/公开样本（不入库）已对 Canon EOS R、Canon EOS R6、Nikon D70s、Olympus E-10、Panasonic DMC-LX7 的 GPU gain 做样本级校准；Sony 基线不变，其他未校准 Bayer 走 neutral GPU；Fujifilm S5000 非标准 CFA 走 Apple RAW/预览，不是 X-Trans 验证。真正 X-Trans、portrait flip=5/6、线性 DNG、非 JPEG/缺失预览/非标准 pitch 仍缺样本 SKIP。详见 `docs/Gate4.6-跨品牌RAW诊断与校准.md`；不宣称未测型号/ISO 已校准。
+本地/公开样本（不入库）已对以下型号做**单样本平均亮度 gain 校准**：Canon EOS R、Canon EOS R6、Nikon D70s、Olympus E-10（预览仅 160×120，证据弱）、Panasonic DMC-LX7。不是完整色彩科学/逐 ISO 校准；D70s/LX7 为旧机型，Canon 仅 EOS R/R6 单样本。Sony 基线不变，其他未校准 Bayer 走 neutral GPU；Fujifilm S5000 是旧 SuperCCD 非标准 CFA，实测 Apple RAW 不支持，实际显示嵌入 JPEG 预览（1280×960），不是 X-Trans 验证。CPU fallback 未按型号校准，可能和 GPU 跳色。真正 X-Trans、portrait flip=5/6、线性 DNG、非 JPEG/缺失预览/非标准 pitch 仍缺样本 SKIP。详见 `docs/Gate4.6-跨品牌RAW诊断与校准.md` 与 `docs/Gate4C-技术债收口与Gate5发布清单.md`；不宣称未测型号/ISO 已校准。

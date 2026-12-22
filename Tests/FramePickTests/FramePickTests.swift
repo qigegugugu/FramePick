@@ -1113,7 +1113,29 @@ final class FramePickTests: XCTestCase {
             } else { print("DIAG \(url.lastPathComponent) GPU_RENDER_NIL prevMean=\(ps.m)") }
         }
     }
+
+
+    func testFujiS5000FallbackPathOptionalLocalFixture() throws {
+        guard let path = ProcessInfo.processInfo.environment["FRAMEPICK_FUJI_S5000_FILE"], !path.isEmpty else {
+            throw XCTSkip("SKIP Fuji S5000 fallback: set FRAMEPICK_FUJI_S5000_FILE to the local raw.pixls.us RAF")
+        }
+        let url = URL(fileURLWithPath: path)
+        guard let info = DecodeService.rawInspection(url) else { throw XCTSkip("inspect unavailable") }
+        XCTAssertTrue(info.ok)
+        XCTAssertFalse(GPURawRenderer.shared.supports(url), "nonstandard Fuji S5000 CFA must not use GPU")
+        // On this sample CIRAWFilter is unavailable; the app must still show the embedded JPEG preview.
+        let apple = AppleRawRenderer.shared.supports(url)
+        if !apple, let preview = DecodeService.extractPreview(url) {
+            XCTAssertEqual(Int(preview.pixelSize.width), 1280); XCTAssertEqual(Int(preview.pixelSize.height), 960)
+            XCTAssertEqual(preview.flip, info.flip)
+        } else {
+            XCTAssertNotNil(AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0),
+                            "Apple RAW path must produce a texture when supported")
+        }
+        XCTAssertNil(GPURawRenderer.shared.render(url, maxPixel: 512), "GPU must remain blocked")
+    }
 }
+
 
 
 

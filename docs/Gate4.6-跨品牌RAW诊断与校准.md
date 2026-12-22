@@ -1,4 +1,4 @@
-# Gate 4.6：跨品牌 RAW 诊断、通用 neutral pipeline 与样本校准
+# Gate 4.6：跨品牌 RAW 诊断、通用 neutral pipeline 与样本级曝光增益校准
 
 - 分支：`stability/gate4`（Gate4.5 c6199b1 之后）
 - 日期：2026-12-22
@@ -42,6 +42,8 @@ C `cb_inspect_raw/preview` 全部 `ok=1`、`errorCode=0`、preview JPEG 可读�
 分类结论：不是 GPU/unpack 拒绝（除 F5000 需主动 block）；核心问题是 **非 Sony 通用 neutral GPU 的 gain 未匹配嵌入 JPEG，整体偏暗**；Fuji S5000 是 nonstandard CFA/color 错误；Sony 曲线沿用不变。
 
 ## 3. Gate4.6A/B 修改
+
+> 术语澄清（Gate4.6 收尾）：本文所有“校准”均指**具体型号、单张公开样本的平均亮度 gain 校准**，不是完整色彩科学、不是逐 ISO、不是全型号保证。残余 RGB 通道差仍存在（见下表）。Olympus E-10 嵌入 JPEG 仅 160×120，证据弱；Nikon D70s/Panasonic LX7 是旧机型，不代表现代机型。Canon 仅 EOS R/R6 单样本；Fujifilm S5000 是旧 SuperCCD 非标准 CFA，回退 Apple RAW/嵌入预览，**不是 X-Trans 验证**。
 
 - `GPUToneProfile` 已由 profile 驱动（Gate4.5 引入）；Gate4.6 增加样本校准的 GPU gain profiles：
   - Canon EOS R `gain=2.02`；Canon EOS R6 `2.31`；Nikon D70s `1.28`；Olympus E-10 `1.15`；Panasonic DMC-LX7 `1.67`；
@@ -109,7 +111,7 @@ InternalTest ui_regression.sh → rc=0，14 PASS（状态稳定轮询）
 | Nikon D70s NEF | C + GPU diag；mean 133.9 vs 133.5 | **样本级 GPU gain 校准** |
 | Olympus E-10 ORF | C + GPU diag；mean 119.8 vs 119.4 | **样本级 GPU gain 校准（预览仅 160×120，弱证据）** |
 | Panasonic DMC-LX7 RW2 | C + GPU diag；mean 105.3 vs 103.8 | **样本级 GPU gain 校准** |
-| Fujifilm S5000 RAF | neutral GPU 输出洋红；已 block GPU | **nonstandard CFA → Apple RAW/embedded fallback；不是 X-Trans** |
+| Fujifilm S5000 RAF | neutral GPU 输出洋红；已 block GPU；本地实测 AppleRawRenderer.supports=false，实际显示嵌入 JPEG 预览 1280×960（首屏 179ms，预览 color mean 89.4，无黑屏） | **旧 SuperCCD 非标准 CFA → 嵌入预览 fallback；不是 X-Trans/Fujifilm RAF 已验证** |
 | 真正 X-Trans RAF | 无样本 | **未验证 SKIP** |
 | 线性 DNG | 下载不完整；SKIP | **未验证** |
 | 非 JPEG 预览 / 缺失预览 / 非标准 pitch | 无样本 | **未验证 SKIP** |
