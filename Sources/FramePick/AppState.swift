@@ -2088,7 +2088,8 @@ final class AppState: ObservableObject {
     private func scheduleIdleFullPrefetch() {
         fullPrefetchTask?.cancel()
         fullPrefetchTask = nil
-        guard rawMode, !viewer.isFit, AppConfigStore.shared.config.preferFinalNonBayer,
+        guard rawMode, !viewer.isFit, NSApplication.shared.isActive,
+              AppConfigStore.shared.config.preferFinalNonBayer,
               ProcessInfo.processInfo.physicalMemory >= 16 * 1024 * 1024 * 1024,
               GPURawRenderer.shared.isAvailable,
               let current = currentURL,

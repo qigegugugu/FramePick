@@ -419,7 +419,16 @@ actor DecodeService {
             // P2-1: at most one Apple RAW full decode at a time (96MP full is ~384MB
             // RGBA intermediate); zoom/fit still use the normal bounded gpu slot.
             let isAppleFull = !usesGPU && maxPixel == nil
-            if isAppleFull { await AppleFullDecodeGate.shared.acquire() }
+            if isAppleFull {
+                await AppleFullDecodeGate.shared.acquire()
+                // A queued full request may have become stale while waiting; drop it
+                // before doing the expensive CIRAWFilter render, then release the gate.
+                if let epoch = epoch, !DecodeEpoch.shared.isCurrent(epoch) {
+                    await AppleFullDecodeGate.shared.release()
+                    await self.releaseGpuSlot()
+                    return nil
+                }
+            }
             let value: GPURawTexture?
             if usesGPU {
                 value = GPURawRenderer.shared.renderTexture(url, maxPixel: maxPixel, cacheBayer: isMainPriority,
