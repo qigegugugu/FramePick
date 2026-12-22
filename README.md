@@ -35,9 +35,9 @@ FramePick 把这件事做轻：
 ## 版本策略与当前版本
 
 - **GitHub Releases 只保留大版本**：`v1.0.0`（首个公开版，原 v0.40.0 构建）与 `v1.0.1`（已发布，内部构建 65）。中间的 v0.41–v0.42 迭代版本已合并清理，不再单独发布。
-- **当前发布版本：`v1.0.3`，内部 `CFBundleVersion` 67**（P1 泛用性与 P2-1 性能优化，2026-12-23）。DMG `dist/FramePick-1.0.3-arm64.dmg` SHA256 `51ea6597a7b24711ab9bbdef89bcb3c11881d7f182d2bae718ac1f2283bb17c8`。历史 Gate5D 的 v1.0.2 本地收尾未上传；不覆盖已发布 v1.0.1 build 65。
+- **当前发布版本：`v1.0.2`，内部 `CFBundleVersion` 66**（含 P1 泛用性与 P2-1 性能/内存优化，2026-12-23 上传；用户指定版本为 1.0.2）。DMG `dist/FramePick-1.0.2-arm64.dmg` SHA256 以本次资产为准（构建后更新）。历史 Gate5D 的 1.0.2 本地收尾从未上传，本次为真正 1.0.2 发布；不覆盖已发布 v1.0.1 build 65。
 - **v1.0.1 是已发布完整版**，包含自 v1.0.0 以来的全部改进：DxO PureRAW 原文件/副本交接、默认关闭的可选可信连拍分组（500 张/相似度 0.75）、界面设置持久化与恢复默认、GitHub 更新检查、RAF 高质量优先直出与相邻预取、Bayer 稳定 zoom 直出 full 与空闲 full 预取、放大切图跟随对焦点且不延迟跳动、对比模式按原图比例缩放/鼠标与双指平移修复、EV/对比按钮命中区与边界反馈、自动聚焦新建文件夹、常用快捷键与应用内快捷键说明（⌘/）。
-- 有明确用户价值的一组改动可以发 **1.0.x** 小版本；上传发布时默认在上次外部版本末位 +0.0.1（本次 v1.0.2 → v1.0.3），内部构建号随每次构建递增。
+- 有明确用户价值的一组改动可以发 **1.0.x** 小版本；上传发布时默认在上次外部版本末位 +0.0.1（本次按用户指定为 v1.0.2，不递增外部版本），内部构建号随每次构建递增。
 ## 历史更新（v0.42.0，已并入 v1.0.1）
 
 
@@ -257,12 +257,12 @@ LICENSES/                第三方许可
 - 性能：**9 图对比走嵌入 JPEG 预览，不每格 Apple RAW/full**；P2-1 在 6s 截图确认 9 格全部显示（此前“20s 只完成 3 张”是误把 3 条主图/预取 AppleRender 当日志进度）。RSS 峰约 734MB。96MP S1M2 full 9.24s、两窗口 RSS ~838MB 仍是限制；P2 建议：代理图/预取上限/纹理预算/按需 decode/helper 或 vendored（未做）。
 - 详见 `docs/Gate6C-P1泛用性收官-护栏-状态与性能.md`。
 
-## v1.0.3（build 67）发布要点
+## v1.0.2（build 66）发布要点
 
 - P1：旧非 Sony 单样本 mean-gain GPU profile 全部停用，非 Sony Bayer 统一 Apple RAW 最终（未逐型号校色；5D4/GR3/DJI 等可能比相机 JPEG 暗约 -8~-17）；Sony GPU 基线保持。X-Trans（X-T4/X-E5/X-T30 III）与 iPhone 12 Pro flip=6 ProRAW 线性 DNG 已量化 Apple RAW 方向/尺寸/512px 色调；通用线性 DNG/flip=5/非 JPEG/缺失预览/非标准 pitch/Canon 双像素仍 SKIP。
 - P2-1：9 图对比走嵌入 JPEG 预览（非 Apple RAW 最终色，最终色以主图/100% 为准）；按格 `COMPARE_PANE_READY` 观测；Apple RAW full 单并发 gate（`AppleFullDecodeGate`）；取消 stale epoch 释放 gate；GPU 预算 cap 与 active-app idle full 预取 guard；P2-1f 只统计 titled 主窗口并 >50MP full 状态 `正在生成 full`。
 - 已知限制：96MP S1M2 full ~9.24s；同进程双窗口 RSS/peak 未实测（独立进程预取 guard 后 ~418MB/双窗口、~635MB/三窗口，但同进程多窗口时保守禁用所有主窗口预取）；内存压力源未实现；command buffer 级 LRU 未验证（仅 ARC 保活测试/同步完成路径）；9 图/多窗口 UI 阻塞未精确测量；无真正干净 macOS 14 验证；无 Developer ID、ad-hoc 未公证；ExifTool 可选 LZMA/Brotli codec 已移除。
-- 详见 [Release Notes v1.0.3](docs/Release-Notes-v1.0.3.md) 与 P2-1 系列报告。
+- 详见 [Release Notes v1.0.2](docs/Release-Notes-v1.0.2.md) 与 P2-1 系列报告。
 
 ## Gate 5C 发布状态、隐私与日志
 
