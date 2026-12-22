@@ -121,7 +121,13 @@ final class AppleRawRenderer: @unchecked Sendable {
         desc.usage = [.shaderRead, .shaderWrite]
         desc.storageMode = .shared
         guard let tex = device.makeTexture(descriptor: desc), let cb = device.makeCommandQueue()?.makeCommandBuffer() else { return nil }
-        context.render(translated, to: tex, commandBuffer: cb,
+        // CIContext.render(to: MTLTexture) writes with Metal's bottom-left texture origin,
+        // while the Metal presenter samples uv with a top-left origin. Flip vertically
+        // in Core Image coordinates before the direct texture render (the earlier
+        // toBitmap + MTLTexture.replace path implicitly produced top-down rows).
+        let flipped = translated.transformed(by: CGAffineTransform(scaleX: 1, y: -1))
+            .transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(outH)))
+        context.render(flipped, to: tex, commandBuffer: cb,
                        bounds: CGRect(x: 0, y: 0, width: outW, height: outH), colorSpace: cs)
         cb.commit()
         cb.waitUntilCompleted()
