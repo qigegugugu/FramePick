@@ -2018,7 +2018,8 @@ final class AppState: ObservableObject {
         statusText = "\(w) × \(h) · RAW 色彩 · Apple RAW"
         timingLog("apple zoom final \(url.lastPathComponent) \(Int((CFAbsoluteTimeGetCurrent() - selectionStartedAt) * 1000))ms \(w)x\(h)")
         startPrefetch()
-        scheduleRawSettle(gen: selectionGeneration, url: url, delayMs: 260)
+        // Phase 3: wait for zoom to settle before issuing Apple full (was 260ms).
+        scheduleRawSettle(gen: selectionGeneration, url: url, delayMs: 380)
     }
 
     /// Final fit frame for non-Bayer RAW, decoded by Apple Core Image RAW in the

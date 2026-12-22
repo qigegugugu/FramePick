@@ -157,8 +157,12 @@ final class PhotoNSView: NSView {
     private let imageLayer = CALayer()
     /// Snapshot of the old frame during a preview→RAW crossfade (same photo only).
     private let transitionLayer = CALayer()
+    /// Old GPU texture is presented into this second CAMetalLayer underneath metalLayer,
+    /// then metalLayer fades in over it (Metal crossfade; no hard texture swap).
+    private let oldMetalLayer = CAMetalLayer()
     private let metalLayer = CAMetalLayer()
     private let metalPresenter = MetalPhotoPresenter()
+    private var transitionOldGPUTexture: GPURawTexture?
     private weak var lastPresentedTexture: GPURawTexture?
     private var lastPresentedDest: CGRect = .null
     private var lastPresentedBounds: CGRect = .null
@@ -218,17 +222,22 @@ final class PhotoNSView: NSView {
         ]
         layer?.addSublayer(transitionLayer)
         if let dev = metalPresenter.device {
-            metalLayer.device = dev
-            metalLayer.pixelFormat = .bgra8Unorm
-            metalLayer.framebufferOnly = true
-            metalLayer.isOpaque = true
-            metalLayer.maximumDrawableCount = 3
-            metalLayer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+            for layer in [oldMetalLayer, metalLayer] {
+                layer.device = dev
+                layer.pixelFormat = .bgra8Unorm
+                layer.framebufferOnly = true
+                layer.isOpaque = true
+                layer.maximumDrawableCount = 3
+                layer.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+                layer.actions = [
+                    "contents": NSNull(), "frame": NSNull(), "bounds": NSNull(),
+                    "position": NSNull(), "hidden": NSNull(), "opacity": NSNull(),
+                ]
+            }
+            oldMetalLayer.isHidden = true
+            oldMetalLayer.isOpaque = false
+            layer?.addSublayer(oldMetalLayer)
             metalLayer.isHidden = true
-            metalLayer.actions = [
-                "contents": NSNull(), "frame": NSNull(), "bounds": NSNull(),
-                "position": NSNull(), "hidden": NSNull(),
-            ]
             layer?.addSublayer(metalLayer)
         }
     }
@@ -271,6 +280,7 @@ final class PhotoNSView: NSView {
 
     func setImage(_ newImage: CGImage?, fitImage newFit: CGImage?, gpuImage newGPU: GPURawTexture?, gpuFitImage newGPUFit: GPURawTexture?, clipMode newClip: Int = 0, focusMode newFocus: Int = 0, pixelSize newPixelSize: CGSize, selectionID newSelectionID: Int, resetToken: Int, focusPoint newFocusPoint: FocusPoint? = nil, followFocus newFollowFocus: Bool = true) {
         let oldDisplay = layerImage
+        let oldGPUDisplay = (manualRatio != nil) ? (gpuImage ?? gpuFitImage) : (gpuFitImage ?? gpuImage)
         let selectionChanged = newSelectionID != lastSelectionID
         if resetToken != lastResetToken {
             lastResetToken = resetToken
@@ -334,8 +344,11 @@ final class PhotoNSView: NSView {
             // colours into the new render instead of an abrupt JPEG→RAW flash.
             updateImageLayer(crossfadeFrom: old, keepTransition: false)
         } else {
-            // Status/EXIF-only updates shouldn't cut an in-progress crossfade short.
-            updateImageLayer(crossfadeFrom: nil, keepTransition: true)
+            // Same selection: pass old strong display references so Metal/GPU upgrades
+            // can crossfade instead of hard-cutting. Status/EXIF-only updates have
+            // oldGPU === newGPU and do not start a transition.
+            updateImageLayer(crossfadeFrom: oldDisplay, keepTransition: true,
+                             crossfadeFromGPU: selectionChanged ? nil : oldGPUDisplay)
         }
         publishZoomState()
     }
@@ -417,7 +430,8 @@ final class PhotoNSView: NSView {
     /// and a single sublayer holds the CGImage and is repositioned/rescaled. Fit view shows
     /// the (possibly half-size RAW) `fitImage`; manual zoom shows `image`, falling back to
     /// `fitImage` upscaled while the full render is still decoding (same RAW colour).
-    private func updateImageLayer(crossfadeFrom old: CGImage? = nil, keepTransition: Bool = false) {
+    private func updateImageLayer(crossfadeFrom old: CGImage? = nil, keepTransition: Bool = false,
+                                  crossfadeFromGPU oldGPU: GPURawTexture? = nil) {
         let display: CGImage? = (manualRatio != nil) ? (image ?? fitImage) : (fitImage ?? image)
         let gpuDisplay: GPURawTexture? = (manualRatio != nil) ? (gpuImage ?? gpuFitImage) : (gpuFitImage ?? gpuImage)
         guard (display != nil || (gpuDisplay != nil && metalPresenter.isAvailable)),
@@ -480,16 +494,31 @@ final class PhotoNSView: NSView {
             let needsPresent = lastPresentedTexture !== gpu || lastPresentedDest != dest ||
                 lastPresentedBounds != bounds || lastPresentedScale != scale ||
                 metalLayer.drawableSize != ds || metalLayer.isHidden || lastPresentedClip != clipMode || lastPresentedFocus != focusMode
-            imageLayer.isHidden = true
-            imageLayer.contents = nil
-            layerImage = nil
-            stopTransition()
+            let previousTexture = lastPresentedTexture
             if needsPresent {
                 if metalLayer.drawableSize != ds { metalLayer.drawableSize = ds }
                 metalLayer.frame = bounds
                 metalLayer.contentsScale = scale
                 metalLayer.isHidden = false
+                stopTransition()
                 metalPresenter.present(texture: gpu.texture, dest: dest, viewBounds: bounds, scale: scale, layer: metalLayer, clipMode: clipMode, focusMode: focusMode)
+                // Phase 1: fit→zoom→full and preview→Apple/GPU now crossfade over
+                // 160ms instead of hard-cutting. Old texture is strongly held by
+                // transitionOldGPUTexture until the animation completes, so LRU
+                // eviction cannot deallocate it mid-transition.
+                let oldTex = oldGPU ?? previousTexture
+                if let oldTex = oldTex, oldTex !== gpu {
+                    startMetalCrossfade(oldTexture: oldTex, oldImage: nil, dest: dest, bounds: bounds,
+                                        scale: scale, clipMode: clipMode, focusMode: focusMode)
+                } else if let old = old {
+                    startMetalCrossfade(oldTexture: nil, oldImage: old, dest: dest, bounds: bounds,
+                                        scale: scale, clipMode: clipMode, focusMode: focusMode)
+                } else {
+                    metalLayer.opacity = 1
+                    metalLayer.removeAnimation(forKey: "rawMetalCrossfade")
+                    oldMetalLayer.isHidden = true
+                    transitionOldGPUTexture = nil
+                }
                 lastPresentedTexture = gpu
                 lastPresentedDest = dest
                 lastPresentedBounds = bounds
@@ -542,12 +571,66 @@ final class PhotoNSView: NSView {
         }
     }
 
+    private func startMetalCrossfade(oldTexture: GPURawTexture?, oldImage: CGImage?, dest: CGRect,
+                                     bounds: CGRect, scale: CGFloat, clipMode: Int, focusMode: Int) {
+        transitionGeneration += 1
+        let gen = transitionGeneration
+        transitionOldGPUTexture = oldTexture   // strong reference during fade
+        transitionLayer.removeAllAnimations()
+        if let oldImage = oldImage {
+            transitionLayer.contents = oldImage
+            transitionLayer.frame = dest
+            transitionLayer.contentsScale = scale
+            transitionLayer.minificationFilter = currentRatio < 1.0 ? .trilinear : .linear
+            transitionLayer.isHidden = false
+            transitionLayer.opacity = 1
+        } else {
+            transitionLayer.contents = nil
+            transitionLayer.isHidden = true
+            transitionLayer.opacity = 0
+        }
+        if let oldTexture = oldTexture, metalPresenter.isAvailable {
+            let ds = CGSize(width: max(1, (bounds.width * scale).rounded()),
+                            height: max(1, (bounds.height * scale).rounded()))
+            if oldMetalLayer.drawableSize != ds { oldMetalLayer.drawableSize = ds }
+            oldMetalLayer.frame = bounds
+            oldMetalLayer.contentsScale = scale
+            oldMetalLayer.isHidden = false
+            metalPresenter.present(texture: oldTexture.texture, dest: dest, viewBounds: bounds, scale: scale,
+                                   layer: oldMetalLayer, clipMode: clipMode, focusMode: focusMode)
+        } else {
+            oldMetalLayer.isHidden = true
+        }
+        metalLayer.removeAnimation(forKey: "rawMetalCrossfade")
+        metalLayer.opacity = 1
+        let anim = CABasicAnimation(keyPath: "opacity")
+        anim.fromValue = 0.0
+        anim.toValue = 1.0
+        anim.duration = 0.16
+        anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        metalLayer.add(anim, forKey: "rawMetalCrossfade")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            guard let self = self, self.transitionGeneration == gen else { return }
+            self.metalLayer.removeAnimation(forKey: "rawMetalCrossfade")
+            self.metalLayer.opacity = 1
+            self.oldMetalLayer.isHidden = true
+            self.transitionLayer.isHidden = true
+            self.transitionLayer.contents = nil
+            self.transitionLayer.opacity = 0
+            self.transitionOldGPUTexture = nil
+        }
+    }
+
     private func stopTransition() {
         transitionGeneration += 1
         transitionLayer.removeAllAnimations()
         transitionLayer.isHidden = true
         transitionLayer.contents = nil
         transitionLayer.opacity = 0
+        metalLayer.removeAnimation(forKey: "rawMetalCrossfade")
+        metalLayer.opacity = 1
+        oldMetalLayer.isHidden = true
+        transitionOldGPUTexture = nil
     }
 
     // MARK: - Zoom
@@ -585,8 +668,24 @@ final class PhotoNSView: NSView {
         updateImageLayer()
     }
 
-    func zoomIn() { setRatio(currentRatio * 1.25, anchor: nil) }
-    func zoomOut() { setRatio(currentRatio / 1.25, anchor: nil) }
+    /// Phase 2: buttons / keyboard +/- / Z zoom around the active AF point when one
+    /// exists; otherwise fall back to the viewport center (anchor == nil). Mouse/pinch
+    /// already pass the cursor in `setRatio` and remain cursor-anchored.
+    private func focusZoomAnchor() -> NSPoint? {
+        guard let fp = focusPoint, hasValidSize else { return nil }
+        let q = CGPoint(x: fp.centerX * pixelSize.width, y: fp.centerY * pixelSize.height)
+        let scale = backingScale
+        let ppp = currentRatio / scale
+        guard ppp > 0 else { return nil }
+        let c: CGPoint = (manualRatio == nil || !hasCenter)
+            ? CGPoint(x: pixelSize.width / 2, y: pixelSize.height / 2) : center
+        let originX = bounds.midX - c.x * ppp
+        let originY = bounds.midY - (pixelSize.height - c.y) * ppp
+        return NSPoint(x: originX + q.x * ppp,
+                       y: originY + (pixelSize.height - q.y) * ppp)
+    }
+    func zoomIn() { setRatio(currentRatio * 1.25, anchor: focusZoomAnchor()) }
+    func zoomOut() { setRatio(currentRatio / 1.25, anchor: focusZoomAnchor()) }
     func zoomToFit() {
         guard hasValidSize, manualRatio != nil else { return }
         manualRatio = nil
@@ -595,7 +694,7 @@ final class PhotoNSView: NSView {
     }
     func zoomToActual() {
         guard hasValidSize else { return }
-        setRatio(1.0, anchor: nil)
+        setRatio(1.0, anchor: focusZoomAnchor())
     }
     func toggleZoomMode() {
         guard hasValidSize else { return }
