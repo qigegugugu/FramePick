@@ -235,6 +235,8 @@ LICENSES/                第三方许可
 ## Gate 5C 发布状态、隐私与日志
 
 - **当前发布为 ad-hoc 签名、未公证**（本机无 Developer ID identity；`codesign -dv` Signature=adhoc, TeamIdentifier=not set）。右侧「仍要打开」/右键打开说明继续有效；`spctl` 在本机 accepted 只因 `override=security disabled`，不等于公证。
+- **Gate5E 最终记录**：[Gate5E-最终验收与发布步骤](docs/Gate5E-最终验收与发布步骤.md)；**v1.0.2 build 66** 仍为待上传产物（未 push/未上传/未 tag/未合并 main）。真正干净 macOS 14 未做；`/opt/homebrew` 移动因权限失败，改用 sandbox deny-read `/opt/homebrew` 验证 DMG app（ExifTool 13.55 读 canon.cr3 成功、文件夹打开/正常退出 rc=0），属于替代证据；GUI 核心手工项未做。
+- 发布说明：[Release Notes v1.0.2](docs/Release-Notes-v1.0.2.md)。未完成项和手工风险如实列出。
 - **Gate5D 发布收尾版本为 v1.0.2 build 66**（本次未上传/push）：`dist/FramePick-1.0.2-arm64.dmg` SHA256 `063a655883bbd0cd31880c45fd6a65b1221f749015518376823783802e25192b`；已发布的 v1.0.1 build 65 本地旧资产未覆盖。DMG 含 Applications 链接，无 InternalTest 水印；InternalTest 打包拒绝；app 全部 Mach-O 为 arm64，`otool -L` 无 `/opt/homebrew`/`/usr/local` 硬路径（移除了 ExifTool 的两个可选 LZMA/Brotli XS codec 以自包含）。最终 DMG 内 ExifTool 13.55 已实测读取 Sony/Canon R/R6/Nikon/Fuji S5000/OM/Panasonic EXIF/镜头/对焦字段。GUI 手工项对比/对焦、只读 XMP 提示、冲突二次确认、退出未落盘、ENOSPC GUI 未做；无真正干净 macOS 14 机器验证。详见 [Gate5D 发布收尾记录](docs/Gate5D-发布收尾记录.md)。
 - **隐私**：不上传照片/不收集路径、无自动遥测；更新检查不自动上传照片；诊断日志仅 InternalTest/Debug opt-in，Release 不读取/不输出 TRACE，Release 零 YUZE_* 字符串；InternalTest trace 把绝对路径 token 脱敏为 basename（空格/中文/Unicode 路径测试通过）。`failureDetails`/XMP stderr 敏感路径走 `PathRedactor`。
 - **已知边界（如实）**：未做真实 Lightroom/Bridge/Capture One XMP 导出样本（SKIP）；ENOSPC 仅 XMP 写测试（hdiutil 4MB 映像）；GUI 退出未落盘/GUI 冲突提示/GUI ENOSPC 未实测；Fujifilm S5000 仅嵌入预览/CPU 回退，不是 X-Trans；CPU fallback 未校准；全锁性能 75.7 iter/s（约无锁 29%，单窗口约 7% 下降）；其他品牌/portrait/线性 DNG/非 JPEG 预览 SKIP。
