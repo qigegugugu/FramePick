@@ -103,12 +103,10 @@ actor ThumbnailService {
             // Never let ImageIO full-decode a RAW for a tiny filmstrip thumbnail:
             // on ORF/other big folders that spawned dozens of 50MP RAW decodes and
             // froze the UI. Use LibRaw's embedded JPEG preview instead.
-            if let data = DecodeService.extractPreviewData(url),
-               let image = DecodeService.decodeImageDownscaled(data, maxPixel: maxPixel) {
-                // Embedded RAW previews usually carry no EXIF orientation; rotate by
-                // LibRaw's sizes.flip so portrait thumbnails become upright and the
-                // filmstrip can size their cells as portrait.
-                return DecodeService.rotateCGImage(image, flip: DecodeService.rawFlip(for: url)) ?? image
+            if let preview = DecodeService.extractPreview(url),
+               let image = DecodeService.decodeImageDownscaled(preview.data, maxPixel: maxPixel) {
+                // CBRawPreview carries flip from the same LibRaw open; no second rawFlip open.
+                return DecodeService.rotateCGImage(image, flip: preview.flip) ?? image
             }
             // If LibRaw has no JPEG preview, try ImageIO's embedded thumbnail only
             // (FromImageAlways:false), never a full RAW decode.

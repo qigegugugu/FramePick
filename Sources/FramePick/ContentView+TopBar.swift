@@ -228,18 +228,4 @@ extension ContentView {
         state.transferPhotos(request.urls, to: folder, move: request.move)
     }
 
-    private func confirmTrashBurstPeers(_ group: BurstGroup) {
-        guard let current = state.currentURL else { return }
-        let peers = group.urls.filter { $0.path != current.path }
-        guard !peers.isEmpty else { return }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "保留 \(current.lastPathComponent)，其余 \(peers.count) 张移入废纸篓？"
-        alert.informativeText = "将保留当前照片并标记为 Pick；同连拍组其余 \(peers.count) 张照片及同名 XMP 移入系统废纸篓（可恢复）。"
-        alert.addButton(withTitle: "移入废纸篓")
-        alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        Task { await state.trashOtherBurstPeers(current) }
-    }
-
 }

@@ -139,20 +139,21 @@ final class FramePickTests: XCTestCase {
 
     // MARK: - Burst grouping
 
-    func testBurstGrouperUsesModificationTimeGaps() throws {
-        let dir = try tempDir()
-        let base = Date(timeIntervalSince1970: 1_800_000_000)
-        var urls: [URL] = []
-        for i in 0..<5 {
-            let u = dir.appendingPathComponent("DSC0000\(i).ARW")
-            try touch(u)
-            let date = base.addingTimeInterval(i < 3 ? Double(i) * 0.4 : 20.0 + Double(i) * 0.5)
-            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: u.path)
-            urls.append(u)
+    func testLegacyBurstGrouperAPIWasRemoved() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let dir = root.appendingPathComponent("Sources/FramePick")
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        var found: [String] = []
+        for f in files {
+            let text = try String(contentsOf: f, encoding: .utf8)
+            for token in ["BurstGrouper", "keepOnlyInBurst", "trashOtherBurstPeers", "confirmTrashBurstPeers", "func burstGroup("]
+                where text.contains(token) { found.append("\(f.lastPathComponent): \(token)") }
         }
-        let groups = BurstGrouper.groups(urls: urls, maxGap: 1.5, maxSize: 9)
-        XCTAssertEqual(groups.map(\.count), [3, 2])
-        XCTAssertEqual(BurstGrouper.group(containing: urls[1], in: urls, maxGap: 1.5)?.urls, Array(urls.prefix(3)))
+        XCTAssertTrue(found.isEmpty, "legacy burst symbols remain: \(found)")
+        XCTAssertTrue(files.contains { $0.lastPathComponent == "BurstCoordinator.swift" })
+        XCTAssertTrue(files.contains { $0.lastPathComponent == "BurstDetector.swift" })
     }
 
     // MARK: - Folder scanner

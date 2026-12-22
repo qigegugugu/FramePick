@@ -589,37 +589,6 @@ final class AppState: ObservableObject {
 
     // MARK: - Ratings (Adobe-compatible XMP sidecars)
 
-    // MARK: - Lightweight burst grouping (modification-time proximity)
-
-    func burstGroup(for url: URL? = nil) -> BurstGroup? {
-        guard let target = url ?? currentURL else { return nil }
-        return BurstGrouper.group(containing: target, in: files)
-    }
-
-    /// Keep the chosen photo as Pick and mark the rest of its burst group Reject.
-    /// XMP sidecars are updated per photo; the current filter is applied afterwards.
-    func keepOnlyInBurst(_ url: URL? = nil) {
-        guard let target = url ?? currentURL,
-              let group = BurstGrouper.group(containing: target, in: files), group.count >= 2 else { return }
-        for peer in group.urls {
-            if peer.path == target.path { setFlag(.pick, for: peer) }
-            else { setFlag(.reject, for: peer) }
-        }
-        setTransferNotice("连拍组 \(group.count) 张：保留 \(target.lastPathComponent)，其余 \(group.count - 1) 张标为拒绝")
-    }
-
-    /// Keep the chosen photo and move the other burst peers to the Trash (confirmed by UI).
-    /// Protected: never trashes the chosen photo; returns (removed, failed).
-    @discardableResult
-    func trashOtherBurstPeers(_ url: URL? = nil) async -> (removed: [URL], failed: Int) {
-        guard let target = url ?? currentURL,
-              let group = BurstGrouper.group(containing: target, in: files) else { return ([], 0) }
-        let peers = group.urls.filter { $0.path != target.path }
-        guard !peers.isEmpty else { return ([], 0) }
-        setFlag(.pick, for: target)
-        return await trashManagedItems(peers)
-    }
-
     // MARK: - Burst comparison
 
     func toggleCompare() {

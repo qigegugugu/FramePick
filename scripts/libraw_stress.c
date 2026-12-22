@@ -132,7 +132,7 @@ int main(int argc, char **argv) {
     struct rusage ru; getrusage(RUSAGE_SELF, &ru);
     long total = (long)g_threads * g_iterations;
     printf("STRESS mode=%s threads=%d iterations_per_thread=%d total_iterations=%ld decode_every=%d elapsed_sec=%.2f iters_per_sec=%.1f preview_ok=%ld preview_fail=%ld unpack_ok=%ld unpack_fail=%ld decode_ok=%ld decode_fail=%ld supports_ok=%ld flips_ok=%ld maxrss_kb=%ld first_error=%s\n",
-           g_serialized ? "all-serialized" : "current-unlocked-unpack", g_threads, g_iterations, total, g_decode_every, dt, total / (dt > 0 ? dt : 1), preview_ok, preview_fail, unpack_ok, unpack_fail, decode_ok, decode_fail, supports_ok, flips_ok, ru.ru_maxrss, first_err[0] ? first_err : "none");
+           g_serialized ? "all-serialized" : "current-all-entry-locked", g_threads, g_iterations, total, g_decode_every, dt, total / (dt > 0 ? dt : 1), preview_ok, preview_fail, unpack_ok, unpack_fail, decode_ok, decode_fail, supports_ok, flips_ok, ru.ru_maxrss, first_err[0] ? first_err : "none");
     free(ths);
     return (preview_fail || unpack_fail || decode_fail) ? 1 : 0;
 }

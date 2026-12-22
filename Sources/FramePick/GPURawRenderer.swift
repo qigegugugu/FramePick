@@ -115,10 +115,7 @@ final class GPURawRenderer: @unchecked Sendable {
         supportsLock.lock()
         if let hit = supportsCache[key] { supportsLock.unlock(); return hit }
         supportsLock.unlock()
-        let ok = url.withUnsafeFileSystemRepresentation { p -> Bool in
-            guard let p = p else { return false }
-            return cb_raw_supports_gpu(p) != 0
-        }
+        let ok = DecodeService.rawInspection(url)?.supportsGPU ?? false
         supportsLock.lock(); supportsCache[key] = ok; supportsLock.unlock()
         return ok
     }
