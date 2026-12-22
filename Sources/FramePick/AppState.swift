@@ -1254,65 +1254,10 @@ final class AppState: ObservableObject {
             let cachedFocus = await self.focusService.cachedFocus(for: url, flip: cachedFlip)
             guard gen == self.selectionGeneration, !Task.isCancelled else { return }
             self.focusPoint = cachedFocus
-            if useFastFit && rawMode && self.shouldDirectFinalNonBayer(url) {
-                // FRV-like: no visually different embedded JPEG placeholder for RAF.
-                // Wait for the final Apple RAW texture (cached/prefetched = instant;
-                // uncached usually ~0.3–0.8s), showing a neutral loading indicator.
-                self.index = newIndex
-                self.selectionID += 1
-                self.loadExif(for: url, gen: gen)
-                self.currentImage = nil
-                self.currentFitImage = nil
-                self.currentGPUImage = nil
-                self.currentGPUFitImage = nil
-                self.histogram = nil
-                // keep previous imagePixelSize until the new texture arrives: zeroing it makes
-                // PhotoNSView treat geometry as invalid and clear manualRatio (fit reset).
-                self.isLoading = true
-                self.showLoadingBadge = true
-                self.statusText = ""
-                self.isRawApplied = false
-                self.rawFullURL = nil
-                let epoch = self.selectionEpoch
-                if let gpu = await self.decode.gpuTextureFit(for: url, priority: .userInitiated,
-                                                              exposureEV: Float(self.exposureEV),
-                                                              usmEnabled: self.usmEnabled,
-                                                              contrastGrade: self.contrastGrade, epoch: epoch) {
-                    guard gen == self.selectionGeneration, !Task.isCancelled else { return }
-                    self.applyFitGPUTexture(gpu, url: url, apple: true)
-                    return
-                }
-            }
-            if useZoomPreview && rawMode && !self.fastPreviewActive && self.shouldDirectFinalNonBayer(url) {
-                // Calm zoom: wait for the 2560px Apple RAW directly. While the arrow key is
-                // held (fastPreviewActive), keep the fast preview path below so repeat
-                // switching stays responsive; the preview→Apple texture switch on settle is
-                // now softened by the 160ms Metal crossfade (Phase 1).
-                self.index = newIndex
-                self.selectionID += 1
-                self.loadExif(for: url, gen: gen)
-                self.currentImage = nil
-                self.currentFitImage = nil
-                self.currentGPUImage = nil
-                self.currentGPUFitImage = nil
-                self.histogram = nil
-                // keep previous imagePixelSize until the new texture arrives: zeroing it makes
-                // PhotoNSView treat geometry as invalid and clear manualRatio (fit reset).
-                self.isLoading = true
-                self.showLoadingBadge = true
-                self.statusText = ""
-                self.isRawApplied = false
-                self.rawFullURL = nil
-                let epoch = self.selectionEpoch
-                if let gpu = await self.decode.gpuTextureZoom(for: url, priority: .userInitiated,
-                                                               exposureEV: Float(self.exposureEV),
-                                                               usmEnabled: self.usmEnabled,
-                                                               contrastGrade: self.contrastGrade, epoch: epoch) {
-                    guard gen == self.selectionGeneration, !Task.isCancelled else { return }
-                    self.applyZoomGPUTexture(gpu, url: url)
-                    return
-                }
-            }
+            // Apple RAW default: use the fast embedded preview first for every selection
+            // (fit and zoom). The settled Apple fit/zoom/full is then applied by
+            // scheduleRawSettle and crossfaded over 160ms by PhotoNSView. Do NOT wait on
+            // Apple RAW before first paint: that caused the "读取中" flash / slow switching.
             if useGpuRaw {
                 // FRV-like settled zoom: for a single/calm zoom step, request the final
                 // full GPU texture directly (A1 8660×5784 measured ~109ms) rather than
