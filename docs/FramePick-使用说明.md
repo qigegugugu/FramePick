@@ -579,3 +579,8 @@ v0.40.0 是自用版结构收尾最后一轮：核心看图/选片/XMP/文件管
 - Sony ARW 保留原有RAW曝光基线；未校准的非 Sony Bayer 不再直接套用 Sony 的 `bright=2.1` / GPU gain，而走 Apple RAW 高质量路径，无法使用时走嵌入预览/ImageIO；CPU LibRaw fallback 用安全默认（不套 Sony 值）。
 - 未校准只在 stderr 记一次路由提示，不弹窗、不改布局；当前仅 CC0 Sony ILCE-7S 有自动样本，Canon/Nikon/Fuji X-Trans/OM/Panasonic 缺失公开样本时 SKIP，**未宣称已校准**。
 - 详见 [Gate4A 跨相机曝光与安全降级](Gate4A-跨相机曝光与安全降级.md)。
+
+
+## Gate 4B fallback 验证边界
+
+Gate4B 已通过 Swift 层测试：生成 JPEG 的 ImageIO 读取/downscale；CC0 Sony ARW 的 AppleRawRenderer.supports + renderTexture(maxPixel:512)（需 `FRAMEPICK_APPLE_RAW_FALLBACK_FILE`，普通测试显式 SKIP）。Canon CR3 / Nikon NEF / Fuji RAF（X-Trans）/ OM ORF / Panasonic RW2、线性 DNG、非 JPEG/缺失预览、非标准 pitch、portrait flip=5/6 RAW 仍缺公开样本，**未验证并显式 SKIP**；不宣称这些格式/曝光已通过。详见 `docs/Gate4B-公开样本与AppleRAW回退矩阵.md`。

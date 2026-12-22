@@ -4,7 +4,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 DIR="${FRAMEPICK_FORMAT_MATRIX_DIR:-/tmp/framepick-format-matrix}"
-CASES=(bayer_sony_a7s.arw portrait_flip56.arw xtrans.raf linear.dng nonjpeg_preview.raw missing_preview.raw nonstandard_pitch.raw canon.cr3 nikon.nef panasonic.rw2)
+CASES=(bayer_sony_a7s.arw portrait_flip56.arw xtrans.raf linear.dng nonjpeg_preview.raw missing_preview.raw nonstandard_pitch.raw canon.cr3 nikon.nef om.orf panasonic.rw2)
 FOUND=()
 for c in "${CASES[@]}"; do
   if [ -f "$DIR/$c" ]; then FOUND+=("$c" "$DIR/$c"); else echo "SKIP $c (fixture missing; see docs/Gate3B-格式矩阵与支持矩阵.md)"; fi

@@ -236,7 +236,7 @@ LICENSES/                第三方许可
 
 - **Sony 基线保留**（GPU gain `2.15` / `toneGain 0.99` / `contrastK 0.90` / `tonePivot 0.42` / `saturation 1.08`；CPU `no_auto_bright=1, bright=2.1, gamm 1/2.4, 12.92`）。
 - **非 Sony 未校准 Bayer 不再套用 Sony 基线**：`CameraExposureProfile` 目前只有 `sonyBaseline`；未校准机型 `GPURawRenderer.supports=false`，走 Apple RAW 高质量路径（若 `CIRAWFilter` 支持）或嵌入预览/ImageIO 路径；CPU LibRaw fallback 使用安全默认（`no_auto_bright=0`, `bright=1.0`，LibRaw 默认 gamma）。stderr 记一条未校准路由提示，不弹窗。详见 [Gate4A 跨相机曝光与安全降级](docs/Gate4A-跨相机曝光与安全降级.md)。
-- 目前只有 CC0 Sony ILCE-7S 样本做了自动回归；Canon/Nikon/Fuji X-Trans/OM/Panasonic 的公开样本缺失时显式 SKIP，**不宣称这些相机曝光已校准**。未改已验收 UI 视觉/几何。
+- 目前只有 CC0 Sony ILCE-7S 样本做了自动回归；Canon/Nikon/Fuji X-Trans/OM/Panasonic 的公开样本缺失时显式 SKIP，**不宣称这些相机曝光已校准**。未改已验收 UI 视觉/几何。Gate4B 已新增 Apple RAW/ImageIO Swift 层 fallback 集成测试（ImageIO 合成 JPEG 通过；Apple RAW 用 CC0 Sony 样本 opt-in 通过）；公开多品牌样本下载超时，CR3/NEF/RAF/ORF/RW2 等仍未验证。详见 [Gate4B 报告](docs/Gate4B-公开样本与AppleRAW回退矩阵.md)。
 
 ## Gate 3B 支持状态（实测边界）
 

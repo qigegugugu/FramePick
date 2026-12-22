@@ -998,7 +998,48 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(safe.noAutoBright, false)
         XCTAssertEqual(safe.bright, 1.0, accuracy: 0.0001)
     }
+
+
+    // MARK: - Gate 4B ImageIO / Apple RAW fallback integration
+
+    func testImageIOFallbackReadsGeneratedJPEGAndDownscales() throws {
+        let dir = try tempDir("framepick-imageio-fallback")
+        let url = dir.appendingPathComponent("fallback.jpg")
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(red: 0.3, green: 0.5, blue: 0.7, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 32))
+        let image = ctx.makeImage()!
+        let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let full = DecodeService.decodeImageFile(url)
+        XCTAssertNotNil(full); XCTAssertEqual(full?.width, 64); XCTAssertEqual(full?.height, 32)
+        let small = DecodeService.decodeImageFileDownscaled(url, maxPixel: 32)
+        XCTAssertNotNil(small); XCTAssertLessThanOrEqual(max(small?.width ?? 999, small?.height ?? 999), 32)
+    }
+
+    func testAppleRawFallbackIntegrationWithOptionalPublicFixture() throws {
+        guard let path = ProcessInfo.processInfo.environment["FRAMEPICK_APPLE_RAW_FALLBACK_FILE"], !path.isEmpty else {
+            throw XCTSkip("SKIP Apple RAW integration: set FRAMEPICK_APPLE_RAW_FALLBACK_FILE to a public/CC0 RAW")
+        }
+        let url = URL(fileURLWithPath: path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        let supported = AppleRawRenderer.shared.supports(url)
+        XCTAssertTrue(supported, "CIRAWFilter should open the provided public fixture")
+        let fit = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
+        XCTAssertNotNil(fit, "Apple RAW fit fallback must produce a texture or explicit failure")
+        if let fit = fit {
+            XCTAssertGreaterThan(fit.width, 0); XCTAssertGreaterThan(fit.height, 0)
+            XCTAssertLessThanOrEqual(max(fit.width, fit.height), 514)
+            XCTAssertGreaterThan(fit.pixelSize.width, 0); XCTAssertGreaterThan(fit.pixelSize.height, 0)
+        }
+        // Unsupported path: never crash; nil/unsupported is an explicit degradation.
+        let missing = URL(fileURLWithPath: "/definitely/not/a/raw/file.ARW")
+        XCTAssertFalse(AppleRawRenderer.shared.supports(missing))
+    }
 }
+
 
 
 
