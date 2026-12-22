@@ -245,6 +245,10 @@ LICENSES/                第三方许可
 
 现代未校准 Bayer（如 OM-1、Canon M200/R6 Mark III、Nikon Z6、Panasonic G9/S1M2 等没有 GPU profile key 的型号）不再用偏暗的 neutral GPU 做最终图：`GPURawRenderer.supports=false`，沿用现有 preview-first → Apple RAW 高质量路径（Apple supports 已对这些样本 PASS；首屏预览仍快，最终/zoom 变慢，待 Gate6A-3 量化）。已校准 Sony/旧表型号继续 GPU；未新增单样本 gain，不宣称现代非 Sony 已校准。X-Trans 与 iPhone ProRAW 线性 DNG 走 Apple RAW；通用线性 DNG/portrait flip=5/非 JPEG 预览等仍 SKIP。详见 Gate6A-2 报告。
 
+## P2-1c 多窗口/预取收口
+
+- 非前台应用不做相邻 fit/zoom 预取（`startPrefetch` 的 active guard）；双窗口/三窗口总 RSS 实测从 920MB/1.21GB 降到约 **418MB/635MB**（单次 8s 采样），9 图 9/9 preview 完成 2.73s，RSS 约 573MB。内存峰归因首项为 IOSurface（vmmap 峰值 physical 710.8MB，IOSurface 602MB virtual）；精确分类/内存压力响应/96MP full 进度降级/LRU 引用计数测试仍未做，不能宣称全内存安全。96MP full 仍 ~9.24s、两窗口 full 公平性未测。详见 `docs/P2-1c-多窗口内存归因与active预取收口.md`。
+
 ## Gate 6C P1 泛用性收官
 
 - 所有非 Sony Bayer 的旧单样本 GPU profile 已停用，现代/旧非 Sony Bayer 统一走 Apple RAW 最终路径（未逐型号校色；与相机 JPEG 亮度可能差约 -8~-17，5D4/GR3/DJI 已量化；首屏预览快、zoom/full 较慢）。Sony 原 GPU 基线保持。

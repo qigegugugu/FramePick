@@ -1642,6 +1642,9 @@ final class AppState: ObservableObject {
     private func startPrefetch() {
         prefetchTasks.forEach { $0.cancel() }
         prefetchTasks.removeAll()
+        // P2-1c: inactive/non-key app windows must not run adjacent fit/zoom prefetch.
+        // (Current display still loads through the select path.)
+        guard NSApplication.shared.isActive else { return }
         guard !files.isEmpty else { return }
 
         let current = index
