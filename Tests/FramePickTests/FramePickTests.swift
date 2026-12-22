@@ -1134,7 +1134,7 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(info?.supportsGPU, true, "standard Canon CR3 Bayer should be accepted by inspect")
         XCTAssertEqual(CameraExposureProfile.calibrated(forMake: info?.make ?? "", model: info?.model ?? ""), nil)
         XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: info?.make ?? "", model: info?.model ?? ""), .sony)
-        XCTAssertTrue(GPURawRenderer.shared.supports(url), "uncalibrated Bayer is allowed through neutral GPU path")
+        XCTAssertFalse(GPURawRenderer.shared.supports(url), "Apple RAW is the default final renderer for all RAW")
         let preview = DecodeService.extractPreview(url)
         XCTAssertNotNil(preview)
         XCTAssertEqual(preview?.flip, info?.flip, "preview flip must match inspect flip")
@@ -1384,7 +1384,16 @@ final class FramePickTests: XCTestCase {
         XCTAssertFalse(PrefetchWindowPolicy.shouldPrefetch(appActive: true, mainWindowCount: 2))
         XCTAssertFalse(PrefetchWindowPolicy.shouldPrefetch(appActive: false, mainWindowCount: 1))
     }
+
+
+    func testAppleRawIsDefaultRendererForSony() {
+        XCTAssertTrue(CameraExposureProfile.usesAppleRAWDefault)
+        // Legacy Sony profile data remains, but it is no longer selected as the default.
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "SONY", model: "ILCE-7S"), .sony)
+        XCTAssertNotNil(CameraExposureProfile.calibrated(forMake: "SONY", model: "ILCE-7S"))
+    }
 }
+
 
 
 

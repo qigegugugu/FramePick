@@ -83,6 +83,11 @@ struct CameraExposureProfile: Equatable {
 
     /// Extensible calibration table: add per-Make/Model entries here (and an explicit
     /// model match in calibrated(forMake:model:)) after evidence/regression samples exist.
+    /// User-selected final color/style (2026-12-23): Apple RAW is the default
+    /// final renderer for all Bayer RAW, including Sony. The Sony GPU profile is
+    /// retained only as legacy/diagnostic profile data, not the default path.
+    static let usesAppleRAWDefault = true
+
     static let calibratedTable: [CameraExposureProfile] = [sonyBaseline]
 
     static func isSony(make: String, model: String) -> Bool {

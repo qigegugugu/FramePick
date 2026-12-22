@@ -111,6 +111,9 @@ final class GPURawRenderer: @unchecked Sendable {
     /// the Metal kernel). X-Trans, Foveon or linear DNG return false and are routed to
     /// the CPU LibRaw / embedded-preview fallback. Cached per path.
     func supports(_ url: URL) -> Bool {
+        // Default final color/style now comes from Apple RAW for all RAW (Sony included).
+        // Keep the GPU pipeline data/tests but do not choose it by default.
+        if CameraExposureProfile.usesAppleRAWDefault { return false }
         guard let info = DecodeService.rawInspection(url), info.supportsGPU else { return false }
         if CameraExposureProfile.isGPUBlocked(make: info.make, model: info.model) {
             CameraExposureProfile.noteUncalibratedOnce(make: info.make, model: info.model)
