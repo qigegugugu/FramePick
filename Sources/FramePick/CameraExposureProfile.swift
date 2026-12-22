@@ -106,7 +106,11 @@ struct CameraExposureProfile: Equatable {
     }
 
     static func gpuTone(forMake make: String, model: String) -> GPUToneProfile {
-        gpuProfile(forMake: make, model: model)?.gpuTone ?? .neutral
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
+        // Diagnostics-only comparison switch (never in Release): force neutral GPU.
+        if TestHooks.env(.gpuNeutral) == "1" { return .neutral }
+#endif
+        return gpuProfile(forMake: make, model: model)?.gpuTone ?? .neutral
     }
 
     private static let noticeLock = NSLock()

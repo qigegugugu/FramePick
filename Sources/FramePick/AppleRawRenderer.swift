@@ -95,7 +95,10 @@ final class AppleRawRenderer: @unchecked Sendable {
         }
         if let f = CIFilter(name: "CIColorControls") {
             f.setValue(img, forKey: kCIInputImageKey)
-            f.setValue(1.08, forKey: kCIInputSaturationKey)
+            // Faithful RAW default: no artistic saturation boost. (1.08 was an
+            // unrelated Sony-derived look applied to every Apple RAW; removed after
+            // the Ricoh DNG preview→Apple RAW saturation jump investigation.)
+            f.setValue(1.0, forKey: kCIInputSaturationKey)
             let contrast = max(0.6, min(1.6, 1.0 + Float(contrastGrade) * 0.05))
             f.setValue(contrast, forKey: kCIInputContrastKey)
             if let o = f.outputImage { img = o }

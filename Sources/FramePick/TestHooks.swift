@@ -9,6 +9,7 @@ enum TestHookKey: Int {
     case gpuFitPixel, gpuTiming, gpuWorkers, lanes, noFilm, raw, resizeWindow
     case showFileManager, showFolderPicker, showXmpSync, startCompare, startCompareIndices
     case startContrast, startEv, testToast, trace, zoomStart
+    case gpuNeutral
 }
 
 enum TestHooks {
@@ -25,7 +26,7 @@ enum TestHooks {
         .showXmpSync: "YUZE_SHOW_XMP_SYNC", .startCompare: "YUZE_START_COMPARE",
         .startCompareIndices: "YUZE_START_COMPARE_INDICES", .startContrast: "YUZE_START_CONTRAST",
         .startEv: "YUZE_START_EV", .testToast: "YUZE_TEST_TOAST", .trace: "YUZE_TRACE",
-        .zoomStart: "YUZE_ZOOM_START"
+        .zoomStart: "YUZE_ZOOM_START", .gpuNeutral: "YUZE_GPU_NEUTRAL"
     ]
     static func env(_ key: TestHookKey) -> String? {
         guard let name = keyNames[key] else { return nil }
