@@ -245,6 +245,14 @@ LICENSES/                第三方许可
 
 现代未校准 Bayer（如 OM-1、Canon M200/R6 Mark III、Nikon Z6、Panasonic G9/S1M2 等没有 GPU profile key 的型号）不再用偏暗的 neutral GPU 做最终图：`GPURawRenderer.supports=false`，沿用现有 preview-first → Apple RAW 高质量路径（Apple supports 已对这些样本 PASS；首屏预览仍快，最终/zoom 变慢，待 Gate6A-3 量化）。已校准 Sony/旧表型号继续 GPU；未新增单样本 gain，不宣称现代非 Sony 已校准。X-Trans 与 iPhone ProRAW 线性 DNG 走 Apple RAW；通用线性 DNG/portrait flip=5/非 JPEG 预览等仍 SKIP。详见 Gate6A-2 报告。
 
+## Gate 6C P1 泛用性收官
+
+- 所有非 Sony Bayer 的旧单样本 GPU profile 已停用，现代/旧非 Sony Bayer 统一走 Apple RAW 最终路径（未逐型号校色；与相机 JPEG 亮度可能差约 -8~-17，5D4/GR3/DJI 已量化；首屏预览快、zoom/full 较慢）。Sony 原 GPU 基线保持。
+- X-Trans（X-T4/X-E5/X-T30 III）和 iPhone 12 Pro flip=6 ProRAW 线性 DNG 已量化 Apple RAW 方向/尺寸/512px 色调；通用线性 DNG、flip=5、非 JPEG/缺失预览、非标准 pitch、Canon 双像素仍 SKIP。
+- Apple RAW 失败+CPU失败时状态 `仅嵌入预览 · Apple RAW 不可用/高质量 RAW 不可用`；非 Sony CPU 回退状态 `CPU 回退 · 未校准`（仅纯映射单测，无 GUI 手工）；状态映射纯函数测试通过。
+- 性能限制：96MP S1M2 full 9.24s；9 图对比 20s 只完成 3 张 AppleRender、RSS ~734MB；两窗口 RSS ~838MB；不建议宣称 9 图/多窗口性能通过。P2 建议：代理图/预取上限/纹理预算/按需 decode/helper 或 vendored（未做）。
+- 详见 `docs/Gate6C-P1泛用性收官-护栏-状态与性能.md`。
+
 ## Gate 5C 发布状态、隐私与日志
 
 - **当前发布为 ad-hoc 签名、未公证**（本机无 Developer ID identity；`codesign -dv` Signature=adhoc, TeamIdentifier=not set）。右侧「仍要打开」/右键打开说明继续有效；`spctl` 在本机 accepted 只因 `override=security disabled`，不等于公证。

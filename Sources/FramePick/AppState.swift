@@ -1908,18 +1908,12 @@ final class AppState: ObservableObject {
     /// Gate4D: for a nonstandard RAW with neither GPU nor Apple RAW, CPU LibRaw is a
     /// real fallback but must not be advertised as the normal "RAW 色彩" success path.
     private func cpuFallbackLabel(_ url: URL) -> String {
-        if let info = DecodeService.rawInspection(url) {
-            if CameraExposureProfile.isGPUBlocked(make: info.make, model: info.model),
-               !AppleRawRenderer.shared.supports(url) {
-                return "CPU 回退 · 非标准 RAW"
-            }
-            // Gate6B: after all non-Sony GPU profiles were retired, CPU LibRaw is an
-            // uncalibrated fallback, not a normal "RAW 色彩" success path.
-            if CameraExposureProfile.calibrated(forMake: info.make, model: info.model) == nil {
-                return "CPU 回退 · 未校准"
-            }
-        }
-        return "RAW 色彩"
+        guard let info = DecodeService.rawInspection(url) else { return "RAW 色彩" }
+        return RawFallbackStatus.cpuLabel(
+            calibrated: CameraExposureProfile.calibrated(forMake: info.make, model: info.model) != nil,
+            gpuBlocked: CameraExposureProfile.isGPUBlocked(make: info.make, model: info.model),
+            appleSupported: AppleRawRenderer.shared.supports(url)
+        )
     }
 
     /// Gate6B: Apple RAW failed and CPU also produced nothing: the embedded preview
@@ -1929,8 +1923,7 @@ final class AppState: ObservableObject {
         isLoading = false
         showLoadingBadge = false
         let w = Int(imagePixelSize.width), h = Int(imagePixelSize.height)
-        let reason = AppleRawRenderer.shared.supports(url) ? "Apple RAW 不可用" : "高质量 RAW 不可用"
-        statusText = "\(w) × \(h) · 仅嵌入预览 · \(reason)"
+        statusText = RawFallbackStatus.previewOnlyLabel(width: w, height: h, appleSupported: AppleRawRenderer.shared.supports(url))
     }
 
     private func applyRawHalf(_ rawHalf: CGImage, url: URL) {

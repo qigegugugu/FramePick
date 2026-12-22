@@ -1229,12 +1229,17 @@ final class FramePickTests: XCTestCase {
 
     func testAppleRawOrientationForXTransAndIPhoneOptional() throws {
         guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_GATE6A_APPLE_DIR"], !dirPath.isEmpty else {
+            print("GATE6C_STATUS AppleOrientation SKIPPED_ENV_UNSET")
             throw XCTSkip("SKIP Gate6A-1 Apple orientation: set FRAMEPICK_GATE6A_APPLE_DIR")
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dirPath, isDirectory: &isDir), isDir.boolValue else {
+            print("GATE6C_STATUS AppleOrientation ENV_DIR_MISSING \(dirPath)"); throw XCTSkip("ENV_DIR_MISSING")
         }
         let dir = URL(fileURLWithPath: dirPath)
         for name in ["fuji_xt4.raf", "apple_iphone12pro.dng"] {
             let url = dir.appendingPathComponent(name)
-            guard FileManager.default.fileExists(atPath: url.path) else { throw XCTSkip("missing \(name)") }
+            guard FileManager.default.fileExists(atPath: url.path) else { print("GATE6C_STATUS \(name) fixture_missing"); throw XCTSkip("fixture_missing") }
             guard let info = DecodeService.rawInspection(url), info.ok else { XCTFail("inspect \(name)"); continue }
             guard AppleRawRenderer.shared.supports(url) else { XCTFail("Apple RAW unsupported \(name)"); continue }
             let fit = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
@@ -1287,18 +1292,22 @@ final class FramePickTests: XCTestCase {
 
     func testGate6A3AppleRawToneForModernBayerOptional() throws {
         guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_GATE6A_APPLE_DIR"], !dirPath.isEmpty else {
+            print("GATE6C_STATUS AppleRawModernTone SKIPPED_ENV_UNSET")
             throw XCTSkip("SKIP Gate6A-3 Apple tone: set FRAMEPICK_GATE6A_APPLE_DIR")
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dirPath, isDirectory: &isDir), isDir.boolValue else {
+            print("GATE6C_STATUS AppleRawModernTone ENV_DIR_MISSING \(dirPath)"); throw XCTSkip("ENV_DIR_MISSING")
         }
         let dir = URL(fileURLWithPath: dirPath)
         let names = ["om1.orf", "nikon_z6.nef", "panasonic_g9.rw2", "canon_5dm4.cr2", "canon_m200.cr3", "ricoh_gr3.dng", "dji_mavic3pro.dng", "canon_r6m3_raw.cr3", "canon_r6m3_craw.cr3", "canon_eosr.cr3"]
         for name in names {
             let url = dir.appendingPathComponent(name)
-            guard FileManager.default.fileExists(atPath: url.path), let preview = DecodeService.extractPreview(url),
+            guard FileManager.default.fileExists(atPath: url.path) else { print("GATE6C_STATUS \(name) fixture_missing"); continue }
+            guard let preview = DecodeService.extractPreview(url),
                   let pimg = DecodeService.decodeImageDownscaled(preview.data, maxPixel: 512),
-                  let pori = DecodeService.rotateCGImage(pimg, flip: preview.flip),
-                  let tex = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0) else {
-                print("MODERN_APPLE_TONE \(name) SKIP/NOT_RENDERED"); continue
-            }
+                  let pori = DecodeService.rotateCGImage(pimg, flip: preview.flip) else { print("GATE6C_STATUS \(name) preview_failed"); continue }
+            guard let tex = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0) else { print("GATE6C_STATUS \(name) RENDER_NIL"); continue }
             let ps = rawDiagStats(pori)
             let tw = tex.width, th = tex.height
             var tb = [UInt8](repeating: 0, count: tw * th * 4)
@@ -1313,12 +1322,18 @@ final class FramePickTests: XCTestCase {
 
     func testAppleRawNilReproOptional() throws {
         guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_GATE6B_APPLE_DIR"], !dirPath.isEmpty else {
+            print("GATE6C_STATUS AppleRawNilRepro SKIPPED_ENV_UNSET")
             throw XCTSkip("SKIP Gate6B Apple nil repro: set FRAMEPICK_GATE6B_APPLE_DIR")
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dirPath, isDirectory: &isDir), isDir.boolValue else {
+            print("GATE6C_STATUS AppleRawNilRepro ENV_DIR_MISSING \(dirPath)")
+            throw XCTSkip("ENV_DIR_MISSING \(dirPath)")
         }
         let dir = URL(fileURLWithPath: dirPath)
         for name in ["canon_m200.cr3", "canon_r6m3_raw.cr3", "canon_r6m3_craw.cr3"] {
             let url = dir.appendingPathComponent(name)
-            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            guard FileManager.default.fileExists(atPath: url.path) else { print("GATE6C_STATUS \(name) fixture_missing"); continue }
             let supported = AppleRawRenderer.shared.supports(url)
             for mpOpt in [512, 1024, 0] {
                 let mp: Int? = mpOpt == 0 ? nil : mpOpt
@@ -1326,11 +1341,23 @@ final class FramePickTests: XCTestCase {
                 for _ in 0..<3 {
                     if AppleRawRenderer.shared.renderTexture(url, maxPixel: mp, exposureEV: 0, usmEnabled: false, contrastGrade: 0) != nil { ok += 1 } else { nilCount += 1 }
                 }
-                print("APPLE_NIL_REPRO \(name) supports=\(supported) maxPixel=\(mp.map(String.init) ?? "full") ok=\(ok) nil=\(nilCount)")
+                print("APPLE_NIL_REPRO \(name) supports=\(supported) maxPixel=\(mp.map(String.init) ?? "full") ok=\(ok) nil=\(nilCount) \(nilCount == 0 ? "PASS" : "RENDER_NIL")")
             }
         }
     }
+
+
+    func testRawFallbackStatusMapping() {
+        XCTAssertEqual(RawFallbackStatus.cpuLabel(calibrated: true, gpuBlocked: false, appleSupported: true), "RAW 色彩")
+        XCTAssertEqual(RawFallbackStatus.cpuLabel(calibrated: false, gpuBlocked: false, appleSupported: true), "CPU 回退 · 未校准")
+        XCTAssertEqual(RawFallbackStatus.cpuLabel(calibrated: false, gpuBlocked: true, appleSupported: false), "CPU 回退 · 非标准 RAW")
+        XCTAssertEqual(RawFallbackStatus.previewOnlyLabel(width: 1280, height: 960, appleSupported: true),
+                       "1280 × 960 · 仅嵌入预览 · Apple RAW 不可用")
+        XCTAssertEqual(RawFallbackStatus.previewOnlyLabel(width: 1280, height: 960, appleSupported: false),
+                       "1280 × 960 · 仅嵌入预览 · 高质量 RAW 不可用")
+    }
 }
+
 
 
 
