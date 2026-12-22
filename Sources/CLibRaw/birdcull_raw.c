@@ -237,7 +237,7 @@ static int bayer_filters_ok(uint32_t filters) {
     return r == 1 && b == 1 && g == 2;
 }
 
-static CBRawInspectInfo inspect_raw_locked(const char *path) {
+static CBRawInspectInfo inspect_raw_locked(const char *path, int includePreview) {
     CBRawInspectInfo out;
     memset(&out, 0, sizeof(out));
     libraw_data_t *raw = libraw_init(0);
@@ -253,7 +253,7 @@ static CBRawInspectInfo inspect_raw_locked(const char *path) {
     out.flip = raw->sizes.flip;
     out.width = raw->sizes.width;
     out.height = raw->sizes.height;
-    if (libraw_unpack_thumb(raw) == LIBRAW_SUCCESS && raw->thumbnail.thumb != NULL &&
+    if (includePreview && libraw_unpack_thumb(raw) == LIBRAW_SUCCESS && raw->thumbnail.thumb != NULL &&
         raw->thumbnail.tlength > 0) {
         out.hasPreview = (raw->thumbnail.tformat == LIBRAW_THUMBNAIL_JPEG) ? 1 : 0;
         out.previewWidth = raw->thumbnail.twidth;
@@ -355,7 +355,14 @@ static CBRawBayer unpack_raw_locked(const char *path) {
 
 CBRawInspectInfo cb_inspect_raw(const char *path) {
     pthread_mutex_lock(&g_libraw_mutex);
-    CBRawInspectInfo out = inspect_raw_locked(path);
+    CBRawInspectInfo out = inspect_raw_locked(path, 0);
+    pthread_mutex_unlock(&g_libraw_mutex);
+    return out;
+}
+
+CBRawInspectInfo cb_inspect_raw_preview(const char *path) {
+    pthread_mutex_lock(&g_libraw_mutex);
+    CBRawInspectInfo out = inspect_raw_locked(path, 1);
     pthread_mutex_unlock(&g_libraw_mutex);
     return out;
 }

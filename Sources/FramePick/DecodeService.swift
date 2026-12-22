@@ -67,27 +67,50 @@ actor DecodeService {
     private static var inspectionCache: [String: RawInspection] = [:]
     private static let rawOrientationContext = CIContext(options: [.cacheIntermediates: false])
 
-    /// One-open inspection for GPU support, flip, dimensions and preview metadata.
-    nonisolated static func rawInspection(_ url: URL) -> RawInspection? {
-        let key = url.path
-        inspectionLock.lock()
-        if let hit = inspectionCache[key] { inspectionLock.unlock(); return hit }
-        inspectionLock.unlock()
+    private nonisolated static func fileCacheKey(_ url: URL) -> String {
+        let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        let mtime = v?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let size = v?.fileSize ?? 0
+        return "\(url.path)|\(Int64(mtime * 1000))|\(size)"
+    }
+
+    private nonisolated static func rawInspectionUncached(_ url: URL) -> RawInspection? {
         var info = CBRawInspectInfo()
         url.withUnsafeFileSystemRepresentation { p in
             if let p = p { info = cb_inspect_raw(p) }
         }
-        let value = RawInspection(ok: info.ok != 0, supportsGPU: info.supportsGPU != 0,
-                                  flip: Int(info.flip), width: Int(info.width), height: Int(info.height),
-                                  hasPreview: info.hasPreview != 0, previewWidth: Int(info.previewWidth),
-                                  previewHeight: Int(info.previewHeight), previewFormat: Int(info.previewFormat),
-                                  previewBytes: Int(info.previewBytes), errorCode: Int(info.errorCode),
-                                  error: { () -> String in
-                                      var copy = info.error
-                                      return withUnsafePointer(to: &copy) { $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) } }
-                                  }())
-        inspectionLock.lock(); inspectionCache[key] = value; inspectionLock.unlock()
-        return value
+        return RawInspection(ok: info.ok != 0, supportsGPU: info.supportsGPU != 0,
+                             flip: Int(info.flip), width: Int(info.width), height: Int(info.height),
+                             hasPreview: info.hasPreview != 0, previewWidth: Int(info.previewWidth),
+                             previewHeight: Int(info.previewHeight), previewFormat: Int(info.previewFormat),
+                             previewBytes: Int(info.previewBytes), errorCode: Int(info.errorCode),
+                             error: { () -> String in
+                                 var copy = info.error
+                                 return withUnsafePointer(to: &copy) { $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) } }
+                             }())
+    }
+
+    /// Lightweight cached inspection for GPU support/flip. The C LibRaw call is
+    /// executed on a worker when called from MainActor; it does NOT unpack the
+    /// thumbnail (preview extraction is on-demand via extractPreview).
+    static func rawInspection(_ url: URL) -> RawInspection? {
+        let key = fileCacheKey(url)
+        inspectionLock.lock()
+        if let hit = inspectionCache[key] { inspectionLock.unlock(); return hit }
+        inspectionLock.unlock()
+        func compute() -> RawInspection? {
+            guard let value = rawInspectionUncached(url) else { return nil }
+            inspectionLock.lock(); inspectionCache[key] = value; inspectionLock.unlock()
+            return value
+        }
+        if Thread.isMainThread {
+            let sem = DispatchSemaphore(value: 0)
+            var result: RawInspection?
+            Task.detached(priority: .userInitiated) { result = compute(); sem.signal() }
+            sem.wait()
+            return result
+        }
+        return compute()
     }
 
     /// Camera orientation from LibRaw's `sizes.flip` (0 none, 3 180°, 5 90° CCW,
@@ -680,10 +703,11 @@ actor DecodeService {
     private static var previewCacheOrder: [String] = []
 
     nonisolated static func extractPreview(_ url: URL) -> ExtractedPreview? {
+        let cacheKey = fileCacheKey(url)
         previewCacheLock.lock()
-        if let hit = previewCache[url.path] {
-            previewCacheOrder.removeAll { $0 == url.path }
-            previewCacheOrder.append(url.path)
+        if let hit = previewCache[cacheKey] {
+            previewCacheOrder.removeAll { $0 == cacheKey }
+            previewCacheOrder.append(cacheKey)
             previewCacheLock.unlock()
             return hit
         }
@@ -700,9 +724,9 @@ actor DecodeService {
         let data = Data(bytes: bytes, count: preview.length)
         let result = ExtractedPreview(data: data, pixelSize: CGSize(width: CGFloat(preview.width), height: CGFloat(preview.height)), flip: Int(preview.flip))
         previewCacheLock.lock()
-        previewCache[url.path] = result
-        previewCacheOrder.removeAll { $0 == url.path }
-        previewCacheOrder.append(url.path)
+        previewCache[cacheKey] = result
+        previewCacheOrder.removeAll { $0 == cacheKey }
+        previewCacheOrder.append(cacheKey)
         while previewCacheOrder.count > 4 {
             let victim = previewCacheOrder.removeFirst()
             previewCache.removeValue(forKey: victim)

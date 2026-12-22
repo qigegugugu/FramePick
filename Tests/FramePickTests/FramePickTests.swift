@@ -957,7 +957,25 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(ok.failed, 0)
         XCTAssertNil(FileOps.loadUnfinishedTransferJournal(at: journalURL))
     }
+
+
+    func testPreviewOrientationFlip56SwapsDimensions() {
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(data: nil, width: 20, height: 10, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: 20, height: 10))
+        let img = ctx.makeImage()!
+        XCTAssertEqual(img.width, 20); XCTAssertEqual(img.height, 10)
+        for flip in [5, 6] {
+            let rotated = DecodeService.rotateCGImage(img, flip: flip)
+            XCTAssertEqual(rotated?.width, 10, "flip \(flip) should rotate to portrait")
+            XCTAssertEqual(rotated?.height, 20, "flip \(flip) should rotate to portrait")
+        }
+        let unchanged = DecodeService.rotateCGImage(img, flip: 0)
+        XCTAssertEqual(unchanged?.width, 20); XCTAssertEqual(unchanged?.height, 10)
+    }
 }
+
 
 
 

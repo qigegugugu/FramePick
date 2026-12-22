@@ -232,6 +232,10 @@ docs/                    使用说明、开发说明、截图与历史记录
 LICENSES/                第三方许可
 ```
 
+## Gate 3B 支持状态（实测边界）
+
+Gate 3B 的格式矩阵只使用公开/可分发 CC0 CC0 Sony ILCE-7S ARW 已验证 `cb_inspect_raw/cb_extract_preview/cb_unpack_raw/cb_decode_raw` 与 Bayer GPU=1；X-Trans、线性 DNG、非 JPEG/缺失预览、非标准 pitch、portrait flip=5/6、Canon CR3/Nikon NEF/Panasonic RW2 等缺少公开样本时**显式跳过，未验证**；不得将历史相机支持说明理解为这些格式已通过 Gate 3B。详见 [Gate3B 格式矩阵与支持矩阵](docs/Gate3B-格式矩阵与支持矩阵.md)。
+
 ## 已知限制（诚实说明）
 
 - **签名/公证**：当前 GitHub Release DMG 为 ad-hoc 签名、未公证；首次启动需要 Gatekeeper 手动允许。需要 Developer ID 证书才能做到无提示安装。

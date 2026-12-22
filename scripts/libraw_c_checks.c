@@ -13,6 +13,10 @@ int main(int argc, char **argv) {
     CHECK(info.width > 0 && info.height > 0, "cb_inspect_raw copies dimensions");
     CHECK(info.flip >= 0 && info.flip <= 7, "cb_inspect_raw copies flip");
     CHECK(info.errorCode == 0, "valid inspect has errorCode 0");
+    CHECK(info.hasPreview == 0, "lightweight cb_inspect_raw does not unpack thumbnail");
+    CBRawInspectInfo previewInfo = cb_inspect_raw_preview(raw);
+    CHECK(previewInfo.ok == 1 && previewInfo.hasPreview == 1 && previewInfo.previewWidth > 0,
+          "cb_inspect_raw_preview returns on-demand preview info");
     CBRawInspectInfo bad = cb_inspect_raw("/definitely/not/a/raw/file.ARW");
     CHECK(bad.ok == 0 && bad.errorCode == 2 && bad.error[0] != '\0', "invalid path gets copied error + errorCode 2");
     CBRawPreview pv = cb_extract_preview(raw);

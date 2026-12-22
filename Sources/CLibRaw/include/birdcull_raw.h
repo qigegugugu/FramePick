@@ -89,9 +89,15 @@ typedef struct CBRawInspectInfo {
     char error[256];     ///< copied message, never a static pointer
 } CBRawInspectInfo;
 
-/// Single-open inspection used by GPU support/flip/preview callers. Holds the
-/// global LibRaw mutex for the whole open/inspect/close scope.
+/// Lightweight single-open inspection used by GPU support/flip callers. Does NOT
+/// call libraw_unpack_thumb (preview fields stay 0/hasPreview=0). Holds the global
+/// LibRaw mutex for the whole open/inspect/close scope.
 CBRawInspectInfo cb_inspect_raw(const char *path);
+
+/// On-demand inspection that additionally unpacks the embedded thumbnail to fill
+/// hasPreview/previewWidth/previewHeight/previewFormat/previewBytes. Use only when
+/// preview metadata is actually needed, not for every support/flip check.
+CBRawInspectInfo cb_inspect_raw_preview(const char *path);
 
 /// Back-compat wrappers. Prefer cb_inspect_raw when more than one field is needed.
 int cb_raw_supports_gpu(const char *path);
