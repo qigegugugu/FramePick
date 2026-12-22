@@ -282,6 +282,12 @@ final class PhotoNSView: NSView {
         let oldDisplay = layerImage
         let oldGPUDisplay = (manualRatio != nil) ? (gpuImage ?? gpuFitImage) : (gpuFitImage ?? gpuImage)
         let selectionChanged = newSelectionID != lastSelectionID
+        // During direct Apple RAW selection AppState briefly publishes "loading" with
+        // nil images while preserving the previous pixelSize. Do not consume the
+        // selection/focus-follow on that blank frame: otherwise when the real texture
+        // arrives selectionChanged is already false and followFocus never centers at
+        // the new native pixelSize.
+        let hasDisplayPayload = newImage != nil || newFit != nil || newGPU != nil || newGPUFit != nil
         if resetToken != lastResetToken {
             lastResetToken = resetToken
             hasCenter = false
@@ -297,7 +303,7 @@ final class PhotoNSView: NSView {
         pixelSize = newPixelSize
         followFocus = newFollowFocus
         focusPoint = newFocusPoint
-        lastSelectionID = newSelectionID
+        if hasDisplayPayload { lastSelectionID = newSelectionID }
 
         if hasValidSize {
             if !hasCenter {
@@ -318,7 +324,7 @@ final class PhotoNSView: NSView {
         var focusFollowed = false
         if selectionChanged {
             focusFollowSelectionID = Int.min
-            if hasValidSize, manualRatio != nil, followFocus {
+            if hasDisplayPayload, hasValidSize, manualRatio != nil, followFocus {
                 // Decide the viewport BEFORE painting the new photo:
                 // - prefetched/cached AF point is already available -> center on it;
                 // - not available yet -> center the image (never jump when EXIF arrives).
