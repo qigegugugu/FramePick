@@ -1,8 +1,8 @@
 # FramePick v1.0.3 (build 67)
 
 - 2026-12-23 发布（GitHub，开发者未签名 ad-hoc，未公证）。
-- 本版汇总 P1 泛用性、Gate6 跨品牌 Apple RAW 路由与 P2-1 性能/内存优化。
-- DMG：`FramePick-1.0.3-arm64.dmg`；SHA256 `c9116e4ac01ec854385d2e4094db5dc2ad560d1e68e1bd976910012fac780bcf`；大小约 11MB。
+- 本版汇总 P1 泛用性、Gate6 跨品牌 Apple RAW 路由与 P2-1 性能/内存优化；合入 upstream v1.0.1 build 65 的默认启动更新检查行为（`autoCheckUpdates=true`），并修正界面版本号显示为 v1.0.3 (67)。
+- DMG：`FramePick-1.0.3-arm64.dmg`；SHA256 `51ea6597a7b24711ab9bbdef89bcb3c11881d7f182d2bae718ac1f2283bb17c8`；大小约 11MB。
 - 签名：ad-hoc，无 Developer ID；Gatekeeper 首次可能需要右键打开/在隐私与安全性中允许。`spctl` 本机 accepted 不能作为公证依据。
 
 ## 改动
