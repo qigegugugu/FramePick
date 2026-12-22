@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 /// User-assigned pick / reject flag. Stored in XMP as `xmpDM:pick` (1 / -1).
 enum PhotoFlag: String, Codable, Sendable, Equatable {
@@ -62,6 +63,18 @@ enum RatingStore {
 
     static func xmpURL(for file: URL) -> URL {
         file.deletingPathExtension().appendingPathExtension("xmp")
+    }
+
+    /// Policy: RAW+JPEG with the same basename share one `<basename>.xmp` sidecar
+    /// (Lightroom/Bridge semantics); callers must keep that pairing in mind when both
+    /// files exist in a folder.
+    static func sharesSidecar(_ a: URL, _ b: URL) -> Bool { xmpURL(for: a) == xmpURL(for: b) }
+
+    /// Fingerprint used by the writer to detect external sidecar edits between
+    /// enqueue and write. Missing sidecar is a distinct value (possible external create).
+    static func fingerprint(for file: URL) -> String {
+        guard let data = try? Data(contentsOf: xmpURL(for: file)) else { return "missing" }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
     // MARK: - Reading
@@ -265,7 +278,10 @@ enum RatingStore {
     }
 
     private static func patching(_ text: String, marks: PhotoMarks) -> String? {
-        guard var result = patchField(text, qualified: "xmp:Rating", value: String(max(0, min(5, marks.rating))), namespacePrefix: "xmp") else { return nil }
+        // Gate 5B: tolerate UTF-8 BOM before the XML declaration (Lightroom/Bridge exports).
+        var input = text
+        if input.hasPrefix("\u{FEFF}") { input.removeFirst() }
+        guard var result = patchField(input, qualified: "xmp:Rating", value: String(max(0, min(5, marks.rating))), namespacePrefix: "xmp") else { return nil }
         guard let r2 = patchField(result, qualified: "xmp:Label", value: marks.color?.rawValue, namespacePrefix: "xmp") else { return nil }
         result = r2
         let pickValue: String? = {

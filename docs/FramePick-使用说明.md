@@ -548,3 +548,44 @@ v0.40.0 是自用版结构收尾最后一轮：核心看图/选片/XMP/文件管
 - **界面设置保存**：切换侧栏/胶片条/直方图/EXIF/对焦点/焦点峰值/USM 后会自动保存；下次启动恢复上次界面，不再每次回到默认。「配置」→「恢复默认界面与设置…」可二次确认后恢复默认（不会删除照片、XMP 标记或缓存文件）。
 - **检查更新**：「配置」→「检查更新…」读取 GitHub Releases；有新版会提示并打开下载页面；「启动时检查更新」可开关（默认关）。当前只做检查并打开 GitHub 下载页，不会自动下载或静默替换 app；下载 DMG 后拖入「应用程序」替换旧版。
 - **Canon RAW 打开文件夹较慢**：v0.42.0 降低缩略图并发并共享预览提取缓存以减少 LibRaw 竞争；仍需 Canon CR3 实拍样本验证效果，不代表已完全解决。
+
+## 外部通知边界（P2）
+
+- 屏幕上的“RustDesk 服务正在运行”等**画布下方的系统悬浮标签**属于 macOS/RustDesk 自己的系统通知/浮层（假设），不是 FramePick 的 UI；FramePick 不会拦截、改造或伪造它，也不属于 FramePick 自身 toast。需要纯净看图时可在系统中关闭 RustDesk 通知或退出 RustDesk。
+- FramePick 自身的操作结果是**顶部安全区 toast**：最大宽 480px，避开 EXIF/直方图；普通提示 3.2 秒自动消失，错误至少 6 秒并带手动关闭按钮。
+- 对比卡片/底栏星级：空星为中性灰 #4A5260，只有已评分星和数字为评分黄 #E5B04C；弹窗主操作为浅灰 #DDE3EC + 深字，取消/关闭/切换目录/新建文件夹为中性 secondary。
+
+
+## Gate 2：退出、传输事务与 XMP 完整性
+
+- **退出**：菜单/窗口退出先协调取消任务，XMP 写入未完成会弹出“仍然退出/返回应用”；有复制/移动进行中会询问是否取消并退出。退出前会等待当前传输项到安全边界；不再用无条件 `_exit(0)` 跳过收尾。
+- **传输**：复制先写同目录 `.part` 临时文件，校验后原子改名为最终文件；移动先在目标完成复制+校验，再删除源（跨卷同样适用）；失败或取消会清理 `.part`，失败 toast 会列出一部分文件及原因（最多前两条，完整细节日志）。撤销仍只限当前会话。
+- **XMP 写入**：所有写入（包括 XMP 同步助手的“应用为准写入”）统一经由 `XMPWriteCoordinator` actor 串行；写前记录 sidecar 指纹，若等待期间被 Lightroom/Bridge/其他工具修改，则报告冲突并**不覆盖**，到 XMP 同步助手确认方向。损坏 XML/只读目录/写入失败会保留 `lastErrors` 并 toast 提示。
+- **XMP sidecar 命名**：统一 `<照片基名>.xmp`（例如 `DSC0001.ARW` → `DSC0001.xmp`），与 Adobe Lightroom/Bridge 同名 sidecar 约定对齐。**RAW+JPEG 同基名（`DSC0001.ARW` 与 `DSC0001.JPG`）有意共用同一 sidecar**；若需要两套独立评分，请使用不同基名。`RatingStore.sharesSidecar(_:_:)` 有测试固化该策略。
+- **打开新文件夹**：旧文件夹的扫描、预取、full/focus prefetch 与缩略图 generation 都会被取消/失效，旧结果不能写入新文件夹状态。
+- **连拍旧实现**：`BurstGrouper` 的 mtime 分组及其 `keepOnlyInBurst/trashOtherBurstPeers/confirmTrashBurstPeers` 入口当前无可达 UI 调用（仅保留源码与登记）；删除/清理留待 Gate 3，不在 Gate 2 扩大范围。
+
+## Gate 2.5：退出安全、XMP 指纹与传输 journal
+
+- **退出**：`terminationInProgress` 防止重复 Cmd-Q；`prepareToQuitAsync` 有 12 秒总超时，超时/ XMP 写入未完成时弹窗默认“返回应用”，仅用户明确选择才“仍然退出”；ExifTool 子进程 8 秒 timeout 会 terminate。
+- **XMP**：同一路径的快速连续评分/旗标/颜色写入会合并为最新快照，不把自身写入误报为外部冲突；真实外部修改仍按指纹冲突拒绝覆盖。写失败/超时会明确提示，默认返回应用。
+- **传输 journal**：生产传输会把计划/状态写到 Application Support 的 `transfer-journal.json`（成功删除，失败/取消保留），启动时检测并提示，清理未完成项的 `.part` 临时文件（只清理 `.part`，不自动删除已复制照片）；失败保留完整 `failureDetails`，UI 只摘要前两条。
+- **InternalTest**：build_internal_test_app 构建 `FramePick-InternalTest.app`（bundle id `local.yuze.culler.internaltest` + `INTERNAL_TEST_BUILD.txt` 水印）；`package_release.sh` 拒绝 InternalTest 或非 `local.yuze.culler` 的 app。
+- **Release 白名单**：23 个只读 `YUZE_*` 仍允许，破坏性 hook 为 0；`YUZE_TRACE` 仍为只读调试输出（后续可再脱敏）。
+
+
+## Gate 4A：跨相机曝光与安全降级
+
+- Sony ARW 保留原有RAW曝光基线；未校准的非 Sony Bayer 不再直接套用 Sony 的 `bright=2.1` / GPU gain，而走 Apple RAW 高质量路径，无法使用时走嵌入预览/ImageIO；CPU LibRaw fallback 用安全默认（不套 Sony 值）。
+- 未校准只在 stderr 记一次路由提示，不弹窗、不改布局；当前仅 CC0 Sony ILCE-7S 有自动样本，Canon/Nikon/Fuji X-Trans/OM/Panasonic 缺失公开样本时 SKIP，**未宣称已校准**。
+- 详见 [Gate4A 跨相机曝光与安全降级](Gate4A-跨相机曝光与安全降级.md)。
+
+
+## Gate 4B fallback 验证边界
+
+Gate4B 已通过 Swift 层测试：生成 JPEG 的 ImageIO 读取/downscale；CC0 Sony ARW 的 AppleRawRenderer.supports + renderTexture(maxPixel:512)（需 `FRAMEPICK_APPLE_RAW_FALLBACK_FILE`，普通测试显式 SKIP）。Canon CR3 / Nikon NEF / Fuji RAF（X-Trans）/ OM ORF / Panasonic RW2、线性 DNG、非 JPEG/缺失预览、非标准 pitch、portrait flip=5/6 RAW 仍缺公开样本，**未验证并显式 SKIP**；不宣称这些格式/曝光已通过。详见 `docs/Gate4B-公开样本与AppleRAW回退矩阵.md`。
+
+
+## Gate 4.6 跨品牌样本级校准
+
+本地/公开样本（不入库）已对以下型号做**单样本平均亮度 gain 校准**：Canon EOS R、Canon EOS R6、Nikon D70s、Olympus E-10（预览仅 160×120，证据弱）、Panasonic DMC-LX7。不是完整色彩科学/逐 ISO 校准；D70s/LX7 为旧机型，Canon 仅 EOS R/R6 单样本。Sony 基线不变，其他未校准 Bayer 走 neutral GPU；Fujifilm S5000 是旧 SuperCCD 非标准 CFA，实测 Apple RAW 不支持，实际显示嵌入 JPEG 预览（1280×960），不是 X-Trans 验证。CPU fallback 未按型号校准，可能和 GPU 跳色。真正 X-Trans、portrait flip=5/6、线性 DNG、非 JPEG/缺失预览/非标准 pitch 仍缺样本 SKIP。详见 `docs/Gate4.6-跨品牌RAW诊断与校准.md` 与 `docs/Gate4C-技术债收口与Gate5发布清单.md`；不宣称未测型号/ISO 已校准。

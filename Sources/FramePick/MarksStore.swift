@@ -12,6 +12,9 @@ final class MarksStore: ObservableObject {
     @Published var flags: [String: PhotoFlag] = [:]
     @Published var colors: [String: ColorLabel] = [:]
     var knownSidecars: Set<String> = []
+    private var touchedRatings: Set<String> = []
+    private var touchedFlags: Set<String> = []
+    private var touchedColors: Set<String> = []
 
     func marks(for path: String) -> PhotoMarks {
         PhotoMarks(rating: ratings[path] ?? 0, flag: flags[path], color: colors[path])
@@ -27,16 +30,23 @@ final class MarksStore: ObservableObject {
         flags = [:]
         colors = [:]
         knownSidecars = []
+        touchedRatings = []; touchedFlags = []; touchedColors = []
     }
+
+    func markRatingTouched(_ path: String) { touchedRatings.insert(path) }
+    func markFlagTouched(_ path: String) { touchedFlags.insert(path) }
+    func markColorTouched(_ path: String) { touchedColors.insert(path) }
 
     /// Fills only missing entries from XMP readback: in-memory marks the user changed
     /// meanwhile win. Records which files actually had a sidecar on disk.
     func applyLoaded(_ loaded: [String: PhotoMarks]) {
         knownSidecars = Set(loaded.keys)
         for (key, marks) in loaded {
-            if ratings[key] == nil { ratings[key] = marks.rating }
-            if flags[key] == nil, let flag = marks.flag { flags[key] = flag }
-            if colors[key] == nil, let color = marks.color { colors[key] = color }
+            // User edits while loadRatings is in flight win; clearing a flag/color
+            // removes the key, so use tombstones instead of a nil check.
+            if !touchedRatings.contains(key), ratings[key] == nil { ratings[key] = marks.rating }
+            if !touchedFlags.contains(key), flags[key] == nil, let flag = marks.flag { flags[key] = flag }
+            if !touchedColors.contains(key), colors[key] == nil, let color = marks.color { colors[key] = color }
         }
     }
 

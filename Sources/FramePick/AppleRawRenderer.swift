@@ -54,7 +54,7 @@ final class AppleRawRenderer: @unchecked Sendable {
     /// linear DNG unchanged ~4.4–4.9s). Concurrency is bounded by the GPU gate + epoch.
     func renderTexture(_ url: URL, maxPixel: Int?, exposureEV: Float, usmEnabled: Bool, contrastGrade: Int) -> GPURawTexture? {
         let started = CFAbsoluteTimeGetCurrent()
-        let timing = ProcessInfo.processInfo.environment["YUZE_GPU_TIMING"] == "1"
+        let timing = TestHooks.env(.gpuTiming) == "1"
             || ProcessInfo.processInfo.environment["FRAMEPICK_TIMING"] == "1"
         guard let device = device, let context = context,
               let filter = CIRAWFilter(imageURL: url) else { return nil }

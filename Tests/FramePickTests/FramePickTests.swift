@@ -139,20 +139,21 @@ final class FramePickTests: XCTestCase {
 
     // MARK: - Burst grouping
 
-    func testBurstGrouperUsesModificationTimeGaps() throws {
-        let dir = try tempDir()
-        let base = Date(timeIntervalSince1970: 1_800_000_000)
-        var urls: [URL] = []
-        for i in 0..<5 {
-            let u = dir.appendingPathComponent("DSC0000\(i).ARW")
-            try touch(u)
-            let date = base.addingTimeInterval(i < 3 ? Double(i) * 0.4 : 20.0 + Double(i) * 0.5)
-            try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: u.path)
-            urls.append(u)
+    func testLegacyBurstGrouperAPIWasRemoved() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let dir = root.appendingPathComponent("Sources/FramePick")
+        let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+            .filter { $0.pathExtension == "swift" }
+        var found: [String] = []
+        for f in files {
+            let text = try String(contentsOf: f, encoding: .utf8)
+            for token in ["BurstGrouper", "keepOnlyInBurst", "trashOtherBurstPeers", "confirmTrashBurstPeers", "func burstGroup("]
+                where text.contains(token) { found.append("\(f.lastPathComponent): \(token)") }
         }
-        let groups = BurstGrouper.groups(urls: urls, maxGap: 1.5, maxSize: 9)
-        XCTAssertEqual(groups.map(\.count), [3, 2])
-        XCTAssertEqual(BurstGrouper.group(containing: urls[1], in: urls, maxGap: 1.5)?.urls, Array(urls.prefix(3)))
+        XCTAssertTrue(found.isEmpty, "legacy burst symbols remain: \(found)")
+        XCTAssertTrue(files.contains { $0.lastPathComponent == "BurstCoordinator.swift" })
+        XCTAssertTrue(files.contains { $0.lastPathComponent == "BurstDetector.swift" })
     }
 
     // MARK: - Folder scanner
@@ -259,6 +260,76 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(RatingStore.parseMetadata(from: text), PhotoMarks(rating: 3, flag: .reject, color: .green))
     }
 
+    func testXMPBOMDeclarationMultivalueUnknownFieldsPreserved() throws {
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("DSC00012.ARW"); try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let existing = "\u{FEFF}<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+        "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:lr=\"http://ns.adobe.com/lightroom/1.0/\" xmp:Rating=\"1\">" +
+        "<dc:subject><rdf:Bag><rdf:li>bird</rdf:li><rdf:li>春节 鸟</rdf:li></rdf:Bag></dc:subject>" +
+        "<lr:hierarchicalSubject><rdf:Bag><rdf:li>animal|bird</rdf:li></rdf:Bag></lr:hierarchicalSubject>" +
+        "<crs:Exposure2012 xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\">+0.30</crs:Exposure2012>" +
+        "<unknown:FutureField xmlns:unknown=\"http://example.invalid/ns/\">keep &amp; me</unknown:FutureField>" +
+        "</rdf:Description></rdf:RDF></x:xmpmeta>"
+        try existing.data(using: .utf8)!.write(to: sidecar)
+        let marks = PhotoMarks(rating: 4, flag: .pick, color: .red)
+        guard case .success = RatingStore.write(metadata: marks, for: raw) else { return XCTFail("BOM/XML declaration write should succeed") }
+        let updated = try String(contentsOf: sidecar, encoding: .utf8)
+        XCTAssertTrue(updated.contains("<rdf:li>春节 鸟</rdf:li>"))
+        XCTAssertTrue(updated.contains("<rdf:li>animal|bird</rdf:li>"))
+        XCTAssertTrue(updated.contains("keep &amp; me"))
+        XCTAssertTrue(updated.contains("<crs:Exposure2012"))
+        XCTAssertEqual(RatingStore.parseMetadata(from: updated), marks)
+    }
+
+    func testXMPReadOnlyDirectoryFailsWithoutReplacingSidecar() throws {
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("DSC00013.ARW"); try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let original = "<x:xmpmeta><rdf:RDF><rdf:Description xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"1\"/></rdf:RDF></x:xmpmeta>"
+        try original.write(to: sidecar, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        let result = RatingStore.write(metadata: PhotoMarks(rating: 5, flag: .pick), for: raw)
+        if case .success = result { XCTFail("read-only folder must fail") }
+        XCTAssertEqual(try String(contentsOf: sidecar, encoding: .utf8), original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sidecar.path + ".part"))
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".part") }
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    func testXMPENOSPCFailurePreservesExistingSidecar() throws {
+        guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_ENOSPC_DIR"], !dirPath.isEmpty else {
+            throw XCTSkip("SKIP ENOSPC: set FRAMEPICK_ENOSPC_DIR to a small writable disk-image mount")
+        }
+        let dir = URL(fileURLWithPath: dirPath, isDirectory: true)
+        let raw = dir.appendingPathComponent("DSC00014.ARW"); try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let original = "<x:xmpmeta><rdf:RDF><rdf:Description xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"1\"><keep>yes</keep></rdf:Description></rdf:RDF></x:xmpmeta>"
+        try original.write(to: sidecar, atomically: true, encoding: .utf8)
+        let filler = dir.appendingPathComponent("fill.bin")
+        var wrote = 0
+        defer { try? FileManager.default.removeItem(at: filler) }
+        FileManager.default.createFile(atPath: filler.path, contents: nil)
+        let fh = try FileHandle(forWritingTo: filler)
+        let chunk = Data(repeating: 0x55, count: 64 * 1024)
+        while wrote < 64 * 1024 * 1024 {
+            do { try fh.write(contentsOf: chunk); wrote += chunk.count } catch { break }
+        }
+        let tiny = Data(repeating: 0x55, count: 512)
+        for _ in 0..<512 { do { try fh.write(contentsOf: tiny); wrote += tiny.count } catch { break } }
+        try? fh.close()
+        XCTAssertGreaterThan(wrote, 0, "should have filled some space")
+        let result = RatingStore.write(metadata: PhotoMarks(rating: 5, flag: .pick, color: .red), for: raw)
+        if case .success = result { XCTFail("ENOSPC must fail explicitly") }
+        XCTAssertEqual(try String(contentsOf: sidecar, encoding: .utf8), original)
+        let parts = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".part") }
+        XCTAssertTrue(parts.isEmpty, "failed atomic write must leave no .part")
+        // In-memory marks/UI retry state is not silently persisted as success: value still old.
+        XCTAssertEqual(RatingStore.parseMetadata(from: try String(contentsOf: sidecar, encoding: .utf8)).rating, 1)
+    }
+
     func testXMPWriteFailureDoesNotCorruptExistingFile() async throws {
         let dir = try tempDir()
         let raw = dir.appendingPathComponent("DSC00011.ARW")
@@ -331,8 +402,9 @@ final class FramePickTests: XCTestCase {
         c.defaultColorFilter = "Red"
         c.windowWidth = 100
         c.windowHeight = 99999
+        let folder = try tempDir()
         c.cacheMode = .global
-        c.cacheDirectory = "/tmp/framepick-cache-test"
+        c.cacheDirectory = folder.appendingPathComponent(".framepick-cache").path
         let n = c.normalized()
         XCTAssertEqual(n.defaultRatingFilter, 5)
         XCTAssertEqual(n.defaultSelectionFilter.flag, .pick)
@@ -346,9 +418,8 @@ final class FramePickTests: XCTestCase {
         let badData = try JSONEncoder().encode(bad)
         XCTAssertThrowsError(try AppConfigStore.decodeForImport(badData))
         XCTAssertThrowsError(try AppConfigStore.decodeForImport(Data("not-json".utf8)))
-        let folder = try tempDir()
         XCTAssertNil(CacheLocation.resolveRoot(config: AppConfig(), projectFolder: folder))
-        XCTAssertEqual(CacheLocation.resolveRoot(config: n, projectFolder: folder)?.path, "/tmp/framepick-cache-test")
+        XCTAssertEqual(CacheLocation.resolveRoot(config: n, projectFolder: folder)?.path, c.cacheDirectory)
         var p = AppConfig(); p.cacheMode = .project
         XCTAssertEqual(CacheLocation.resolveRoot(config: p, projectFolder: folder)?.lastPathComponent, ".framepick-cache")
         XCTAssertNil(CacheLocation.resolveRoot(config: p, projectFolder: nil))
@@ -576,23 +647,597 @@ final class FramePickTests: XCTestCase {
         let d = AppConfig()
         XCTAssertTrue(d.showHistogram); XCTAssertTrue(d.showExif); XCTAssertTrue(d.showFocusPoint)
         XCTAssertTrue(d.showSidebar); XCTAssertTrue(d.showFilmstrip); XCTAssertTrue(d.usmEnabled)
-        XCTAssertEqual(d.focusPeakingMode, 0); XCTAssertFalse(d.enableBurstGrouping); XCTAssertFalse(d.autoCheckUpdates)
+        XCTAssertEqual(d.focusPeakingMode, 0); XCTAssertFalse(d.enableBurstGrouping); XCTAssertTrue(d.autoCheckUpdates)
         XCTAssertTrue(d.followFocusWhenZoomed)
         var c = d
         c.showHistogram = false; c.showExif = false; c.showFocusPoint = false; c.showSidebar = false
         c.showFilmstrip = false; c.usmEnabled = false; c.focusPeakingMode = 3
-        c.enableBurstGrouping = false; c.autoCheckUpdates = true; c.followFocusWhenZoomed = false
+        c.enableBurstGrouping = false; c.autoCheckUpdates = false; c.followFocusWhenZoomed = false
         let round = try AppConfigStore.decodeForImport(JSONEncoder().encode(c))
         XCTAssertFalse(round.showHistogram); XCTAssertFalse(round.showExif); XCTAssertFalse(round.showFocusPoint)
         XCTAssertFalse(round.showSidebar); XCTAssertFalse(round.showFilmstrip); XCTAssertFalse(round.usmEnabled)
-        XCTAssertEqual(round.focusPeakingMode, 3); XCTAssertFalse(round.enableBurstGrouping); XCTAssertTrue(round.autoCheckUpdates)
+        XCTAssertEqual(round.focusPeakingMode, 3); XCTAssertFalse(round.enableBurstGrouping); XCTAssertFalse(round.autoCheckUpdates)
         XCTAssertFalse(round.followFocusWhenZoomed)
         let legacy = "{\"schemaVersion\":1,\"defaultRatingFilter\":2,\"cacheMode\":\"memoryOnly\",\"exifToolStrategy\":\"bundledFirst\"}"
         let old = try AppConfigStore.decodeForImport(Data(legacy.utf8))
-        XCTAssertFalse(old.enableBurstGrouping); XCTAssertTrue(old.showHistogram); XCTAssertFalse(old.autoCheckUpdates)
+        XCTAssertFalse(old.enableBurstGrouping); XCTAssertTrue(old.showHistogram); XCTAssertTrue(old.autoCheckUpdates)
         XCTAssertTrue(old.followFocusWhenZoomed)
         var clamped = c; clamped.focusPeakingMode = 99
         XCTAssertEqual(clamped.normalized().focusPeakingMode, 3)
     }
 
+
+
+    func testFocusOverlayLayoutMappingAndNoAF() {
+        let rect = CGRect(x: 100, y: 50, width: 1000, height: 800)
+        for (nx, ny) in [(0.1, 0.1), (0.5, 0.5), (0.9, 0.9)] {
+            let fp = FocusPoint(centerX: CGFloat(nx), centerY: CGFloat(ny), width: 0.05, height: 0.04,
+                                mode: "Zone", areaMode: "AF Points")
+            let f = FocusOverlayLayout.frame(for: fp, in: rect)
+            XCTAssertEqual(f?.center.x ?? -1, rect.minX + CGFloat(nx) * rect.width, accuracy: 0.01)
+            XCTAssertEqual(f?.center.y ?? -1, rect.minY + CGFloat(ny) * rect.height, accuracy: 0.01)
+            XCTAssertEqual(f?.size.width ?? 0, max(18, 0.05 * rect.width), accuracy: 0.01)
+        }
+        let tiny = FocusPoint(centerX: 0.5, centerY: 0.5, width: 0.001, height: 0.001, mode: "Zone", areaMode: "AF Points")
+        XCTAssertEqual(FocusOverlayLayout.frame(for: tiny, in: CGRect(x: 0, y: 0, width: 100, height: 100))?.size, CGSize(width: 18, height: 18))
+        let fp = FocusPoint(centerX: 0.5, centerY: 0.5, width: 0.1, height: 0.1, mode: "Zone", areaMode: "AF Points")
+        XCTAssertNil(FocusOverlayLayout.frame(for: fp, in: .zero))
+    }
+
+
+    func testCanvasGeometrySafeMarginAndSharedFitRatio() {
+        XCTAssertEqual(CanvasGeometry.safeMargin(forViewportWidth: 720), 12)
+        XCTAssertEqual(CanvasGeometry.safeMargin(forViewportWidth: 1024), 15.36, accuracy: 0.001)
+        XCTAssertEqual(CanvasGeometry.safeMargin(forViewportWidth: 1280), 19.2, accuracy: 0.001)
+        XCTAssertEqual(CanvasGeometry.safeMargin(forViewportWidth: 1440), 20)
+        let bounds1024 = CGRect(x: 0, y: 0, width: 1024, height: 700)
+        let avail = CanvasGeometry.availableRect(in: bounds1024)
+        XCTAssertEqual(avail.width, 1024 - 2 * 15.36, accuracy: 0.01)
+        XCTAssertEqual(avail.midX, bounds1024.midX, accuracy: 0.01)
+        let ratio = CanvasGeometry.fitRatio(pixelSize: CGSize(width: 5220, height: 3912),
+                                            backingScale: 2, bounds: bounds1024)
+        XCTAssertLessThanOrEqual(5220 * ratio / 2, avail.width + 0.01)
+        XCTAssertLessThanOrEqual(3912 * ratio / 2, avail.height + 0.01)
+        XCTAssertEqual(ratio, min(avail.width * 2 / 5220, avail.height * 2 / 3912), accuracy: 0.0001)
+        // Fit rect derived with the same available center stays inside the safe inset.
+        let rect = CGRect(x: avail.midX - 5220 * ratio / 2 / 2, y: avail.midY - 3912 * ratio / 2 / 2,
+                          width: 5220 * ratio / 2, height: 3912 * ratio / 2)
+        XCTAssertGreaterThanOrEqual(rect.minX, avail.minX - 0.01)
+        XCTAssertLessThanOrEqual(rect.maxX, avail.maxX + 0.01)
+    }
+
+
+    func testCanvasGeometryThreeViewportsAndFocusAlignment() {
+        let sizes: [(CGFloat, CGFloat)] = [(1024, 700), (1280, 800), (1440, 900)]
+        for (w, h) in sizes {
+            let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+            let available = CanvasGeometry.availableRect(in: bounds)
+            let margin = CanvasGeometry.safeMargin(forViewportWidth: w)
+            XCTAssertEqual(available.minX, margin, accuracy: 0.01, "viewport \(w)×\(h)")
+            XCTAssertEqual(available.maxX, w - margin, accuracy: 0.01)
+            XCTAssertEqual(available.midX, bounds.midX, accuracy: 0.01)
+            let ratio = CanvasGeometry.fitRatio(pixelSize: CGSize(width: 5220, height: 3912),
+                                                backingScale: 2, bounds: bounds)
+            let fitW = 5220 * ratio / 2
+            let fitH = 3912 * ratio / 2
+            let fitRect = CGRect(x: available.midX - fitW / 2, y: available.midY - fitH / 2,
+                                 width: fitW, height: fitH)
+            XCTAssertGreaterThanOrEqual(fitRect.minX, available.minX - 0.01)
+            XCTAssertGreaterThanOrEqual(fitRect.minY, available.minY - 0.01)
+            XCTAssertLessThanOrEqual(fitRect.maxX, available.maxX + 0.01)
+            XCTAssertLessThanOrEqual(fitRect.maxY, available.maxY + 0.01)
+            let zoomed = CGRect(x: available.midX - fitW * 1.25, y: available.midY - fitH * 1.25,
+                                width: fitW * 2.5, height: fitH * 2.5)
+            for (nx, ny) in [(0.1, 0.1), (0.5, 0.5), (0.9, 0.9)] {
+                let fp = FocusPoint(centerX: nx, centerY: ny, width: 0.05, height: 0.04,
+                                    mode: "Zone", areaMode: "AF Points")
+                if let fit = FocusOverlayLayout.frame(for: fp, in: fitRect) {
+                    XCTAssertEqual(fit.center.x, fitRect.minX + nx * fitRect.width, accuracy: 0.01)
+                    XCTAssertEqual(fit.center.y, fitRect.minY + ny * fitRect.height, accuracy: 0.01)
+                } else { XCTFail("fit focus mapping missing") }
+                if let full = FocusOverlayLayout.frame(for: fp, in: zoomed) {
+                    XCTAssertEqual(full.center.x, zoomed.minX + nx * zoomed.width, accuracy: 0.01)
+                    XCTAssertEqual(full.center.y, zoomed.minY + ny * zoomed.height, accuracy: 0.01)
+                } else { XCTFail("zoom focus mapping missing") }
+            }
+        }
+        let fp = FocusPoint(centerX: 0.5, centerY: 0.5, width: 0.1, height: 0.1, mode: "Zone", areaMode: "AF Points")
+        XCTAssertNil(FocusOverlayLayout.frame(for: Optional<FocusPoint>.none, in: CGRect(x: 0, y: 0, width: 100, height: 100)))
+        XCTAssertNil(FocusOverlayLayout.frame(for: fp, in: .zero))
+    }
+
+
+    // MARK: - Gate 1: release safety + cache path safety
+
+    func testCacheSafetyGateRejectsDangerousPathsAndOnlyClearsThumbnails() throws {
+        let fm = FileManager.default
+        defer { CacheLocation.shared.configure(config: AppConfig(), projectFolder: nil) }
+        let folder = try tempDir("framepick-cache-gate")
+        let home = fm.homeDirectoryForCurrentUser.standardizedFileURL
+
+        var bad = AppConfig()
+        bad.cacheMode = .global
+        for dangerous in ["/", home.path, folder.path] {
+            bad.cacheDirectory = dangerous
+            XCTAssertNil(CacheLocation.resolveRoot(config: bad, projectFolder: folder), "must reject cache root: \(dangerous)")
+        }
+        XCTAssertEqual(bad.normalized().cacheMode, .memoryOnly)
+        XCTAssertEqual(bad.normalized().cacheDirectory, "")
+
+        // A symlink named .framepick-cache pointing at a normal user directory must be rejected.
+        let victim = folder.appendingPathComponent("victim", isDirectory: true)
+        try fm.createDirectory(at: victim, withIntermediateDirectories: true)
+        try "user photo".write(to: victim.appendingPathComponent("keep.ARW"), atomically: true, encoding: .utf8)
+        let symlinkParent = folder.appendingPathComponent("symlink-parent", isDirectory: true)
+        try fm.createDirectory(at: symlinkParent, withIntermediateDirectories: true)
+        let symlink = symlinkParent.appendingPathComponent(".framepick-cache", isDirectory: true)
+        try fm.createSymbolicLink(at: symlink, withDestinationURL: victim)
+        var linked = AppConfig(); linked.cacheMode = .global; linked.cacheDirectory = symlink.path
+        XCTAssertNil(CacheLocation.resolveRoot(config: linked, projectFolder: folder))
+
+        // Only a validated app-exclusive root is accepted; marker exists; clear removes only thumbnails/.
+        let safe = folder.appendingPathComponent("safe-cache", isDirectory: true).appendingPathComponent(".framepick-cache", isDirectory: true)
+        var ok = AppConfig(); ok.cacheMode = .global; ok.cacheDirectory = safe.path
+        XCTAssertEqual(CacheLocation.resolveRoot(config: ok, projectFolder: folder)?.standardizedFileURL.path,
+                       safe.standardizedFileURL.path)
+        CacheLocation.shared.configure(config: ok, projectFolder: folder)
+        XCTAssertTrue(fm.fileExists(atPath: safe.appendingPathComponent(".framepick-cache-marker").path))
+        let sentinel = safe.appendingPathComponent("user-keep.txt")
+        try "do not delete".write(to: sentinel, atomically: true, encoding: .utf8)
+        let thumbs = safe.appendingPathComponent("thumbnails", isDirectory: true)
+        try fm.createDirectory(at: thumbs, withIntermediateDirectories: true)
+        let thumbFile = thumbs.appendingPathComponent("thumb.png")
+        try Data([1, 2, 3]).write(to: thumbFile)
+        XCTAssertTrue(CacheLocation.shared.clearDiskCache())
+        XCTAssertTrue(fm.fileExists(atPath: sentinel.path), "clearDiskCache must never delete root-level user files")
+        XCTAssertTrue(fm.fileExists(atPath: safe.appendingPathComponent(".framepick-cache-marker").path))
+        XCTAssertFalse(fm.fileExists(atPath: thumbFile.path), "thumbnails/ should be cleared")
+    }
+
+
+    func testConfigStoreRejectsUnsafeCacheImportAndBacksUpCorruptConfig() throws {
+        let dir = try tempDir("framepick-config-gate")
+        let store = AppConfigStore(testingDirectory: dir)
+        var bad = AppConfig()
+        bad.cacheMode = .global
+        bad.cacheDirectory = "/"
+        let imported = try store.importJSON(JSONEncoder().encode(bad))
+        XCTAssertEqual(imported.cacheMode, .memoryOnly)
+        XCTAssertEqual(imported.cacheDirectory, "")
+        XCTAssertTrue(store.takePendingConfigNotice()?.contains("缓存目录") ?? false)
+        XCTAssertNil(store.takePendingConfigNotice())
+
+        // Serialized replace: in-memory state and the on-disk JSON must agree after concurrent calls.
+        let group = DispatchGroup()
+        let queue = DispatchQueue(label: "framepick.config-gate", attributes: .concurrent)
+        for i in 0..<24 {
+            var c = AppConfig(); c.defaultRatingFilter = i % 6; c.windowWidth = 800 + Double(i)
+            group.enter(); queue.async { _ = store.replace(with: c); group.leave() }
+        }
+        group.wait()
+        let disk = try JSONDecoder().decode(AppConfig.self, from: Data(contentsOf: store.configFileURL))
+        XCTAssertEqual(disk, store.config)
+
+        // Corrupt config: backup before silently replacing with defaults; notice is surfaced.
+        try Data("{not-json".utf8).write(to: store.configFileURL)
+        let fresh = AppConfigStore(testingDirectory: dir)
+        XCTAssertEqual(fresh.config, AppConfig())
+        let notice = fresh.takePendingConfigNotice()
+        XCTAssertTrue(notice?.contains("损坏") ?? false)
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertTrue(names.contains { $0.hasPrefix("config.corrupt-") })
+    }
+
+
+    func testGate1CacheBoundariesUnicodeAncestorAndBackupFailure() throws {
+        let fm = FileManager.default
+        defer { CacheLocation.shared.configure(config: AppConfig(), projectFolder: nil) }
+        let folder = try tempDir("framepick-cache-boundary")
+        // Unicode/case-safe valid app cache root.
+        let unicode = folder.appendingPathComponent("照片_Ünicode", isDirectory: true).appendingPathComponent(".framepick-cache", isDirectory: true)
+        var c = AppConfig(); c.cacheMode = .global; c.cacheDirectory = unicode.path
+        XCTAssertEqual(c.normalized().cacheMode, .global)
+        CacheLocation.shared.configure(config: c, projectFolder: folder)
+        XCTAssertEqual(CacheLocation.shared.currentRoot?.path, unicode.standardizedFileURL.resolvingSymlinksInPath().path)
+
+        // Marker missing => clear refuses; root-level sentinel preserved.
+        let marker = unicode.appendingPathComponent(".framepick-cache-marker")
+        let sentinel = unicode.appendingPathComponent("do-not-delete.txt"); try touch(sentinel)
+        try fm.removeItem(at: marker)
+        _ = CacheLocation.shared.thumbnailRoot()
+        XCTAssertFalse(CacheLocation.shared.clearDiskCache())
+        XCTAssertTrue(fm.fileExists(atPath: sentinel.path))
+        CacheLocation.shared.configure(config: c, projectFolder: folder)
+
+        // thumbnails/ symlink must not be followed/deleted.
+        let thumbs = unicode.appendingPathComponent("thumbnails")
+        try? fm.removeItem(at: thumbs)
+        let victim = folder.appendingPathComponent("victim-thumbs"); try fm.createDirectory(at: victim, withIntermediateDirectories: true)
+        try touch(victim.appendingPathComponent("keep"))
+        try fm.createSymbolicLink(at: thumbs, withDestinationURL: victim)
+        XCTAssertFalse(CacheLocation.shared.clearDiskCache())
+        XCTAssertTrue(fm.fileExists(atPath: victim.appendingPathComponent("keep").path))
+        try fm.removeItem(at: thumbs)
+
+        // Root replaced with symlink to a user directory => refuse clear, keep user files.
+        let oldRoot = folder.appendingPathComponent("moved-root")
+        try fm.moveItem(at: unicode, to: oldRoot)
+        let evil = folder.appendingPathComponent("evil-user"); try fm.createDirectory(at: evil, withIntermediateDirectories: true)
+        try touch(evil.appendingPathComponent("keep-user"))
+        try fm.createSymbolicLink(at: unicode, withDestinationURL: evil)
+        XCTAssertFalse(CacheLocation.shared.clearDiskCache())
+        XCTAssertTrue(fm.fileExists(atPath: evil.appendingPathComponent("keep-user").path))
+        try fm.removeItem(at: unicode)
+
+        // configure failure (path exists as a file) must not keep root.
+        let failRoot = folder.appendingPathComponent("not-a-dir", isDirectory: true).appendingPathComponent(".framepick-cache")
+        try fm.createDirectory(at: failRoot.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try touch(failRoot)
+        var cf = AppConfig(); cf.cacheMode = .global; cf.cacheDirectory = failRoot.path
+        CacheLocation.shared.configure(config: cf, projectFolder: folder)
+        XCTAssertNil(CacheLocation.shared.currentRoot)
+
+        // Photo-folder ancestor cache roots are rejected.
+        let nestedProject = folder.appendingPathComponent(".framepick-cache", isDirectory: true).appendingPathComponent("photos", isDirectory: true)
+        try fm.createDirectory(at: nestedProject, withIntermediateDirectories: true)
+        var ancestor = AppConfig(); ancestor.cacheMode = .global; ancestor.cacheDirectory = folder.appendingPathComponent(".framepick-cache").path
+        XCTAssertNil(CacheLocation.resolveRoot(config: ancestor, projectFolder: nestedProject))
+
+        // Corrupt config backup failure must be surfaced, not silently swallowed.
+        let cfgDir = try tempDir("framepick-config-failbackup")
+        let store = AppConfigStore(testingDirectory: cfgDir)
+        try Data("broken".utf8).write(to: store.configFileURL)
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: cfgDir.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cfgDir.path) }
+        let fresh = AppConfigStore(testingDirectory: cfgDir)
+        XCTAssertEqual(fresh.config, AppConfig())
+        XCTAssertTrue(fresh.takePendingConfigNotice()?.contains("备份失败") ?? false)
+    }
+
+
+    // MARK: - Gate 2: XMP / transfers
+
+    @MainActor func testMarksStoreTombstonesSurviveDelayedLoad() {
+        let store = MarksStore()
+        let a = "/tmp/gate2-a.ARW", b = "/tmp/gate2-b.ARW"
+        // User clears flag/color while an older sidecar load is still in flight.
+        store.markFlagTouched(a); store.markColorTouched(a)
+        store.ratings[a] = 0; store.flags.removeValue(forKey: a); store.colors.removeValue(forKey: a)
+        let loaded: [String: PhotoMarks] = [
+            a: PhotoMarks(rating: 5, flag: .pick, color: .red),
+            b: PhotoMarks(rating: 3, flag: .reject, color: .blue)
+        ]
+        store.applyLoaded(loaded)
+        XCTAssertNil(store.flags[a], "cleared flag must not be resurrected by delayed XMP load")
+        XCTAssertNil(store.colors[a], "cleared color must not be resurrected by delayed XMP load")
+        XCTAssertEqual(store.ratings[a], 0)
+        XCTAssertEqual(store.flags[b], .reject)
+        XCTAssertEqual(store.ratings[b], 3)
+    }
+
+    func testXMPAllWritesSerializedBatchAndExternalModificationConflict() async throws {
+        let dir = try tempDir("framepick-xmp-gate2")
+        let raw = dir.appendingPathComponent("DSC00001.ARW"); try touch(raw)
+        let coord = XMPWriteCoordinator()
+        _ = await coord.enqueue(url: raw, marks: PhotoMarks(rating: 3), debounceNanoseconds: 300_000_000,
+                                expectedFingerprint: RatingStore.fingerprint(for: raw))
+        var marks = PhotoMarks(); marks.rating = 5
+        let batch = await coord.writeBatch(urls: [raw], marksByPath: [raw.path: marks])
+        XCTAssertEqual(batch.written, 1)
+        XCTAssertEqual(RatingStore.readMetadata(for: [raw])[raw.path]?.rating, 5)
+        try? await Task.sleep(nanoseconds: 420_000_000) // stale debounce must not override batch
+        XCTAssertEqual(RatingStore.readMetadata(for: [raw])[raw.path]?.rating, 5)
+
+        // External edit after enqueue => expected fingerprint mismatch, no overwrite.
+        let expected = RatingStore.fingerprint(for: raw)
+        _ = await coord.enqueue(url: raw, marks: PhotoMarks(rating: 4), debounceNanoseconds: 400_000_000,
+                                expectedFingerprint: expected)
+        // Simulate another app editing the sidecar while the write is pending.
+        let xml = RatingStore.parseMetadata(from: "") // just to touch module path? no-op
+        _ = xml
+        try String(contentsOf: RatingStore.xmpURL(for: raw), encoding: .utf8).replacingOccurrences(of: "<xmp:Rating>5</xmp:Rating>", with: "<xmp:Rating>2</xmp:Rating>")
+            .write(to: RatingStore.xmpURL(for: raw), atomically: true, encoding: .utf8)
+        let result = await coord.flush()
+        XCTAssertEqual(result.failed, 1)
+        XCTAssertEqual(RatingStore.readMetadata(for: [raw])[raw.path]?.rating, 2)
+
+        // Rapid consecutive rating/flag/color edits: all queued with the same on-disk
+        // fingerprint must coalesce and NOT be reported as an external conflict.
+        let raw2 = dir.appendingPathComponent("DSC00004.ARW"); try touch(raw2)
+        let fp = RatingStore.fingerprint(for: raw2) // missing
+        var a = PhotoMarks(); a.rating = 1
+        _ = await coord.enqueue(url: raw2, marks: a, debounceNanoseconds: 250_000_000, expectedFingerprint: fp)
+        a.rating = 2; _ = await coord.enqueue(url: raw2, marks: a, debounceNanoseconds: 250_000_000, expectedFingerprint: fp)
+        a.flag = .pick; _ = await coord.enqueue(url: raw2, marks: a, debounceNanoseconds: 250_000_000, expectedFingerprint: fp)
+        a.color = .red; _ = await coord.enqueue(url: raw2, marks: a, debounceNanoseconds: 250_000_000, expectedFingerprint: fp)
+        let rapid = await coord.flush()
+        XCTAssertEqual(rapid.failed, 0)
+        let finalMarks = RatingStore.readMetadata(for: [raw2])[raw2.path] ?? PhotoMarks()
+        XCTAssertEqual(finalMarks.rating, 2); XCTAssertEqual(finalMarks.flag, .pick); XCTAssertEqual(finalMarks.color, .red)
+    }
+
+    func testXMPSharedBasenamePolicyAndUnknownFieldsPreserved() throws {
+        let dir = try tempDir("framepick-sidecar-policy")
+        let arw = dir.appendingPathComponent("DSC00002.ARW"); let jpg = dir.appendingPathComponent("DSC00002.JPG")
+        XCTAssertEqual(RatingStore.xmpURL(for: arw), RatingStore.xmpURL(for: jpg))
+        XCTAssertTrue(RatingStore.sharesSidecar(arw, jpg))
+        let xmp = RatingStore.xmpURL(for: arw)
+        let sample = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\"><xmp:Rating>3</xmp:Rating><xmp:Label>Red</xmp:Label><crs:Exposure2012>+1.2</crs:Exposure2012></rdf:Description></rdf:RDF></x:xmpmeta>"
+        try sample.write(to: xmp, atomically: true, encoding: .utf8)
+        var m = RatingStore.readMetadata(for: [arw])[arw.path] ?? PhotoMarks(); m.rating = 4
+        _ = RatingStore.write(metadata: m, for: arw)
+        let text = try String(contentsOf: xmp, encoding: .utf8)
+        XCTAssertTrue(text.contains("<xmp:Rating>4</xmp:Rating>"))
+        XCTAssertTrue(text.contains("crs:Exposure2012"))
+        XCTAssertTrue(text.contains("+1.2"))
+    }
+
+    func testTransactionalCopyPartsAndReadOnlyFailureDetails() throws {
+        let src = try tempDir("framepick-transfer-src")
+        let dst = try tempDir("framepick-transfer-dst")
+        let raw = src.appendingPathComponent("DSC00003.ARW"); try Data(repeating: 7, count: 128).write(to: raw)
+        let xmp = RatingStore.xmpURL(for: raw); try "<x:xmpmeta/>".write(to: xmp, atomically: true, encoding: .utf8)
+        let out = FileOps.performTransfer([raw], to: dst, move: false)
+        XCTAssertEqual(out.failed, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dst.appendingPathComponent("DSC00003.ARW").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dst.appendingPathComponent("DSC00003.xmp").path))
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: dst.path).contains { $0.hasSuffix(".part") })
+        XCTAssertNotEqual(out.pairs.count, 0)
+
+        let readonly = dst.appendingPathComponent("readonly", isDirectory: true)
+        try FileManager.default.createDirectory(at: readonly, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: readonly.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: readonly.path) }
+        let fail = FileOps.performTransfer([raw], to: readonly, move: true)
+        XCTAssertGreaterThan(fail.failed, 0)
+        XCTAssertFalse(fail.failureDetails.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: raw.path))
+    }
+
+
+    func testTransferJournalRecordsFailureAndCleansStaleParts() throws {
+        let fm = FileManager.default
+        let src = try tempDir("framepick-journal-src")
+        let dst = try tempDir("framepick-journal-dst")
+        let journalURL = try tempDir("framepick-journal-file").appendingPathComponent("transfer-journal.json")
+        let raw = src.appendingPathComponent("DSC00005.ARW"); try Data(repeating: 1, count: 64).write(to: raw)
+        // Failure case: a missing source keeps a journal with a failed entry.
+        let missing = src.appendingPathComponent("MISSING.ARW")
+        let failed = FileOps.performTransfer([missing], to: dst, move: true, journalURL: journalURL)
+        XCTAssertGreaterThan(failed.failed, 0)
+        let pending = FileOps.loadUnfinishedTransferJournal(at: journalURL)
+        XCTAssertNotNil(pending)
+        XCTAssertTrue(pending?.entries.contains { $0.state == "failed" } ?? false)
+        // stale .part cleanup (constructed journal record) removes only .part files.
+        let readonly = dst.appendingPathComponent("ro", isDirectory: true)
+        try fm.createDirectory(at: readonly, withIntermediateDirectories: true)
+        try Data([9]).write(to: readonly.appendingPathComponent("user.txt"))
+        let stale = readonly.appendingPathComponent(".DSC00005.ARW.UUID.part"); try Data([8]).write(to: stale)
+        let staleJournal = TransferJournal(version: 1, createdAt: 0, move: false, target: readonly.path,
+                                           entries: [.init(original: raw.path, placed: readonly.appendingPathComponent("DSC00005.ARW").path, state: "inProgress")])
+        FileOps.cleanupStaleParts(for: staleJournal)
+        XCTAssertFalse(fm.fileExists(atPath: stale.path))
+        XCTAssertTrue(fm.fileExists(atPath: readonly.appendingPathComponent("user.txt").path))
+        FileOps.clearTransferJournal(at: journalURL)
+        XCTAssertNil(FileOps.loadUnfinishedTransferJournal(at: journalURL))
+
+        // Success case removes journal.
+        let okDst = dst.appendingPathComponent("ok", isDirectory: true); try fm.createDirectory(at: okDst, withIntermediateDirectories: true)
+        let ok = FileOps.performTransfer([raw], to: okDst, move: false, journalURL: journalURL)
+        XCTAssertEqual(ok.failed, 0)
+        XCTAssertNil(FileOps.loadUnfinishedTransferJournal(at: journalURL))
+    }
+
+
+    func testPreviewOrientationFlip56SwapsDimensions() {
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(data: nil, width: 20, height: 10, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: 20, height: 10))
+        let img = ctx.makeImage()!
+        XCTAssertEqual(img.width, 20); XCTAssertEqual(img.height, 10)
+        for flip in [5, 6] {
+            let rotated = DecodeService.rotateCGImage(img, flip: flip)
+            XCTAssertEqual(rotated?.width, 10, "flip \(flip) should rotate to portrait")
+            XCTAssertEqual(rotated?.height, 20, "flip \(flip) should rotate to portrait")
+        }
+        let unchanged = DecodeService.rotateCGImage(img, flip: 0)
+        XCTAssertEqual(unchanged?.width, 20); XCTAssertEqual(unchanged?.height, 10)
+    }
+
+
+    // MARK: - Gate 4A exposure profile routing
+
+    func testCameraExposureProfilesKeepSonyBaselineOnlyForSony() {
+        let sony = CameraExposureProfile.calibrated(forMake: "SONY", model: "ILCE-7S")
+        XCTAssertNotNil(sony)
+        XCTAssertEqual(sony?.name, "Sony baseline")
+        XCTAssertEqual(sony?.bright ?? 0, 2.1, accuracy: 0.0001)
+        XCTAssertEqual(sony?.noAutoBright, true)
+        XCTAssertTrue(CameraExposureProfile.isSony(make: "SONY", model: "ILCE-7S"))
+        XCTAssertTrue(CameraExposureProfile.isSony(make: "Sony Corporation", model: "ILCE-1"))
+        // No calibrated non-Sony profile: these must take the safe fallback, not Sony values.
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Canon", model: "Canon EOS R5"))
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "NIKON CORPORATION", model: "NIKON D850"))
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "FUJIFILM", model: "X-T5"))
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "OM Digital Solutions", model: "OM-1MarkII"))
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Panasonic", model: "DC-S5M2"))
+        XCTAssertFalse(CameraExposureProfile.isSony(make: "Canon", model: "Canon EOS R5"))
+        // Safe fallback parameters are deliberately NOT the Sony 2.1/no-auto-bright baseline.
+        let safe = CameraExposureProfile.safeFallback
+        XCTAssertEqual(safe.noAutoBright, false)
+        XCTAssertEqual(safe.bright, 1.0, accuracy: 0.0001)
+    }
+
+
+    // MARK: - Gate 4B ImageIO / Apple RAW fallback integration
+
+    func testImageIOFallbackReadsGeneratedJPEGAndDownscales() throws {
+        let dir = try tempDir("framepick-imageio-fallback")
+        let url = dir.appendingPathComponent("fallback.jpg")
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(red: 0.3, green: 0.5, blue: 0.7, alpha: 1); ctx.fill(CGRect(x: 0, y: 0, width: 64, height: 32))
+        let image = ctx.makeImage()!
+        let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil)!
+        CGImageDestinationAddImage(dest, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let full = DecodeService.decodeImageFile(url)
+        XCTAssertNotNil(full); XCTAssertEqual(full?.width, 64); XCTAssertEqual(full?.height, 32)
+        let small = DecodeService.decodeImageFileDownscaled(url, maxPixel: 32)
+        XCTAssertNotNil(small); XCTAssertLessThanOrEqual(max(small?.width ?? 999, small?.height ?? 999), 32)
+    }
+
+    func testAppleRawFallbackIntegrationWithOptionalPublicFixture() throws {
+        guard let path = ProcessInfo.processInfo.environment["FRAMEPICK_APPLE_RAW_FALLBACK_FILE"], !path.isEmpty else {
+            throw XCTSkip("SKIP Apple RAW integration: set FRAMEPICK_APPLE_RAW_FALLBACK_FILE to a public/CC0 RAW")
+        }
+        let url = URL(fileURLWithPath: path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        let supported = AppleRawRenderer.shared.supports(url)
+        XCTAssertTrue(supported, "CIRAWFilter should open the provided public fixture")
+        let fit = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
+        XCTAssertNotNil(fit, "Apple RAW fit fallback must produce a texture or explicit failure")
+        if let fit = fit {
+            XCTAssertGreaterThan(fit.width, 0); XCTAssertGreaterThan(fit.height, 0)
+            XCTAssertLessThanOrEqual(max(fit.width, fit.height), 514)
+            XCTAssertGreaterThan(fit.pixelSize.width, 0); XCTAssertGreaterThan(fit.pixelSize.height, 0)
+        }
+        // Unsupported path: never crash; nil/unsupported is an explicit degradation.
+        let missing = URL(fileURLWithPath: "/definitely/not/a/raw/file.ARW")
+        XCTAssertFalse(AppleRawRenderer.shared.supports(missing))
+    }
+
+
+    func testCanonEOSRUsesNeutralGPUNotSonyBaseline() {
+        // Gate4.6: EOS R/R6 now have sample-calibrated GPU gain; they still do not use Sony calibration.
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Canon", model: "EOS R"))
+        XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+        XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .sony)
+        XCTAssertGreaterThan(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R").gain, 1.5)
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "Canon EOS R5"), .neutral)
+        XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "FinePix S5000") == false || CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
+        XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "SONY", model: "ILCE-7S"), .sony)
+    }
+
+    func testCanonCR3OptionalLocalFixture() throws {
+        guard let path = ProcessInfo.processInfo.environment["FRAMEPICK_CANON_CR3_FILE"], !path.isEmpty else {
+            throw XCTSkip("SKIP Canon CR3: set FRAMEPICK_CANON_CR3_FILE to a local/public test CR3 (never commit)")
+        }
+        let url = URL(fileURLWithPath: path)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+        let info = DecodeService.rawInspection(url)
+        XCTAssertEqual(info?.ok, true)
+        XCTAssertEqual(info?.supportsGPU, true, "standard Canon CR3 Bayer should be accepted by inspect")
+        XCTAssertEqual(CameraExposureProfile.calibrated(forMake: info?.make ?? "", model: info?.model ?? ""), nil)
+        XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: info?.make ?? "", model: info?.model ?? ""), .sony)
+        XCTAssertTrue(GPURawRenderer.shared.supports(url), "uncalibrated Bayer is allowed through neutral GPU path")
+        let preview = DecodeService.extractPreview(url)
+        XCTAssertNotNil(preview)
+        XCTAssertEqual(preview?.flip, info?.flip, "preview flip must match inspect flip")
+        let tex = GPURawRenderer.shared.renderTexture(url, maxPixel: 512, usmEnabled: false)
+        XCTAssertNotNil(tex, "Canon CR3 neutral GPU final texture must be non-nil")
+        if let tex = tex {
+            XCTAssertGreaterThan(tex.width, 0); XCTAssertGreaterThan(tex.height, 0)
+            XCTAssertLessThanOrEqual(max(tex.width, tex.height), 514)
+        }
+    }
+
+
+    private func rawDiagStats(_ image: CGImage) -> (m: Double, p5: Double, p95: Double, r: Double, g: Double, b: Double, w: Int, h: Int) {
+        let w = 64, h = 64
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.interpolationQuality = .low
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var lum = [Double](); var sr = 0.0, sg = 0.0, sb = 0.0
+        for i in 0..<(w * h) {
+            let r = Double(buf[i*4]), g = Double(buf[i*4+1]), b = Double(buf[i*4+2])
+            sr += r; sg += g; sb += b
+            lum.append(0.2126*r + 0.7152*g + 0.0722*b)
+        }
+        lum.sort(); let n = lum.count
+        return (lum.reduce(0,+)/Double(n), lum[Int(Double(n)*0.05)], lum[Int(Double(n)*0.95)],
+                sr/Double(n), sg/Double(n), sb/Double(n), image.width, image.height)
+    }
+
+    func testCrossBrandNeutralGPUvsEmbeddedExposureDiagnostic() throws {
+        guard let dir = ProcessInfo.processInfo.environment["FRAMEPICK_RAW_DIAG_DIR"], !dir.isEmpty else {
+            throw XCTSkip("SKIP Gate4.6 diagnostic: set FRAMEPICK_RAW_DIAG_DIR to a local sample folder")
+        }
+        let urls = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil)
+            .filter { ["cr3","cr2","nef","raf","orf","rw2","arw","dng"].contains($0.pathExtension.lowercased()) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for url in urls {
+            guard let info = DecodeService.rawInspection(url), info.ok else { print("DIAG \(url.lastPathComponent) FAILED inspect"); continue }
+            guard let preview = DecodeService.extractPreview(url),
+                  let pimg = DecodeService.decodeImageDownscaled(preview.data, maxPixel: 512),
+                  let pori = DecodeService.rotateCGImage(pimg, flip: preview.flip) else { print("DIAG \(url.lastPathComponent) NO_PREVIEW"); continue }
+            let ps = rawDiagStats(pori)
+            if let out = GPURawRenderer.shared.render(url, maxPixel: 512) {
+                let gs = rawDiagStats(out.image)
+                print(String(format: "DIAG %@ make=%@ model=%@ gpu=%d flip=%d dims=%dx%d prev=%dx%d gpuTone=%@ | prev mean=%.1f p5=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | gpu mean=%.1f p5=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | Δmean=%+.1f ΔRGB=%+.1f/%+.1f/%+.1f", url.lastPathComponent, info.make, info.model, info.supportsGPU ? 1 : 0, info.flip, info.width, info.height, preview.pixelSize.width > 0 ? Int(preview.pixelSize.width) : 0, Int(preview.pixelSize.height), CameraExposureProfile.gpuTone(forMake: info.make, model: info.model) == .neutral ? "neutral" : "sony", ps.m, ps.p5, ps.p95, ps.r, ps.g, ps.b, gs.m, gs.p5, gs.p95, gs.r, gs.g, gs.b, gs.m-ps.m, gs.r-ps.r, gs.g-ps.g, gs.b-ps.b))
+            } else { print("DIAG \(url.lastPathComponent) GPU_RENDER_NIL prevMean=\(ps.m)") }
+        }
+    }
+
+
+    func testFujiS5000FallbackPathOptionalLocalFixture() throws {
+        guard let path = ProcessInfo.processInfo.environment["FRAMEPICK_FUJI_S5000_FILE"], !path.isEmpty else {
+            throw XCTSkip("SKIP Fuji S5000 fallback: set FRAMEPICK_FUJI_S5000_FILE to the local raw.pixls.us RAF")
+        }
+        let url = URL(fileURLWithPath: path)
+        guard let info = DecodeService.rawInspection(url) else { throw XCTSkip("inspect unavailable") }
+        XCTAssertTrue(info.ok)
+        XCTAssertFalse(GPURawRenderer.shared.supports(url), "nonstandard Fuji S5000 CFA must not use GPU")
+        // On this sample CIRAWFilter is unavailable; the app must still show the embedded JPEG preview.
+        let apple = AppleRawRenderer.shared.supports(url)
+        if !apple, let preview = DecodeService.extractPreview(url) {
+            XCTAssertEqual(Int(preview.pixelSize.width), 1280); XCTAssertEqual(Int(preview.pixelSize.height), 960)
+            XCTAssertEqual(preview.flip, info.flip)
+        } else {
+            XCTAssertNotNil(AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0),
+                            "Apple RAW path must produce a texture when supported")
+        }
+        XCTAssertNil(GPURawRenderer.shared.render(url, maxPixel: 512), "GPU must remain blocked")
+        // CPU half fallback exists and is bounded (does not wait for GPU/Apple); this is
+        // the real fallback for S5000 and is labeled "CPU 回退 · 非标准 RAW" in the UI.
+        let t0 = CFAbsoluteTimeGetCurrent()
+        let cpu = DecodeService.decodeRawFull(url, halfSize: true)
+        let dt = CFAbsoluteTimeGetCurrent() - t0
+        XCTAssertNotNil(cpu, "CPU half fallback should produce a degraded final image")
+        XCTAssertGreaterThan(cpu?.width ?? 0, 1000)
+        XCTAssertLessThan(dt, 10, "CPU half fallback must not wait for a 30s GPU/Apple retry")
+    }
+
+
+    func testInternalTraceSanitizerStripsAbsolutePaths() {
+        let msg = "gpuRaw /Users/someone/My Photos/春节/private bird.ARW 42ms next /Volumes/2T固态/a/b.ARW"
+        let safe = TestHooks.sanitizeTrace(msg)
+        XCTAssertFalse(safe.contains("/Users/someone"))
+        XCTAssertFalse(safe.contains("My Photos"))
+        XCTAssertFalse(safe.contains("/Volumes/2T固态"))
+        XCTAssertTrue(safe.contains("private bird.ARW"))
+        XCTAssertTrue(safe.contains("b.ARW"))
+        XCTAssertTrue(safe.contains("42ms"))
+        XCTAssertEqual(PathRedactor.redact("/Users/me/My Photos/假期/鸟 2.xmp"), "鸟 2.xmp")
+    }
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

@@ -111,16 +111,16 @@ final class GPURawRenderer: @unchecked Sendable {
     /// the Metal kernel). X-Trans, Foveon or linear DNG return false and are routed to
     /// the CPU LibRaw / embedded-preview fallback. Cached per path.
     func supports(_ url: URL) -> Bool {
-        let key = url.path
-        supportsLock.lock()
-        if let hit = supportsCache[key] { supportsLock.unlock(); return hit }
-        supportsLock.unlock()
-        let ok = url.withUnsafeFileSystemRepresentation { p -> Bool in
-            guard let p = p else { return false }
-            return cb_raw_supports_gpu(p) != 0
+        guard let info = DecodeService.rawInspection(url), info.supportsGPU else { return false }
+        if CameraExposureProfile.isGPUBlocked(make: info.make, model: info.model) {
+            CameraExposureProfile.noteUncalibratedOnce(make: info.make, model: info.model)
+            return false
         }
-        supportsLock.lock(); supportsCache[key] = ok; supportsLock.unlock()
-        return ok
+        if CameraExposureProfile.gpuProfile(forMake: info.make, model: info.model) == nil {
+            // Uncalibrated Bayer is NOT banned from GPU: use neutral tone (not Sony's curve).
+            CameraExposureProfile.noteUncalibratedOnce(make: info.make, model: info.model)
+        }
+        return true
     }
 
     private func cachedBayer(_ key: String) -> BayerCacheEntry? {
@@ -148,8 +148,9 @@ final class GPURawRenderer: @unchecked Sendable {
     /// LibRaw open/unpack or another 100MB upload. Prefetch renders pass false.
     func renderTexture(_ url: URL, maxPixel: Int? = nil, cacheBayer: Bool = false,
                        exposureEV: Float = 0, usmEnabled: Bool = true, contrastGrade: Int = 0) -> GPURawTexture? {
+        guard supports(url) else { return nil }
         guard let device = device, let queue = queue, let pipeline = pipeline else { return nil }
-        let timingOn = ProcessInfo.processInfo.environment["YUZE_GPU_TIMING"] == "1"
+        let timingOn = TestHooks.env(.gpuTiming) == "1"
         let tStart = CFAbsoluteTimeGetCurrent()
         let rawW: Int, rawH: Int, imgW: Int, imgH: Int, leftInt: Int, topInt: Int
         let filtersRaw: UInt32, blackRaw: Float, whiteRaw: Float
@@ -233,17 +234,17 @@ final class GPURawRenderer: @unchecked Sendable {
         // Camera-WB (cam_mul, G=1) + LibRaw's per-file adjust_maximum + this fixed gain
         // matches the CPU RAW path (bright=2.1 baseline). Calibrated against
         // cb_decode_raw half AHD on A1/A7C II: mean error ≈1–3/255, RMSE ≈5.5/255.
-        var gain: Float = 2.15
-        // FRV-like default RAW look (FastRawViewer manual p.114/124: S-shaped
-        // midtone contrast + Adobe hidden-exposure lift, tuned so RAW brightness/
-        // contrast correlates with the camera JPEG). Applied in display sRGB after
-        // the colour-accurate RAW conversion. Calibrated on DSC00161: raw lum std
-        // 37.9/sat 0.237 -> 41.4/0.296, camera JPEG 42.0/0.286.
-        var toneGain: Float = 0.99
-        // FRV Variable Contrast grades -5...+5; grade 0 keeps the calibrated 0.90.
-        var contrastK: Float = max(0.30, min(1.50, 0.90 + Float(contrastGrade) * 0.08))
-        var tonePivot: Float = 0.42
-        var saturation: Float = 1.08
+        // Gate 4.5: decouple camera exposure from the Sony tone curve. Sony keeps
+        // exact old values; uncalibrated Bayer uses neutral sRGB (LibRaw preMul/rgbCam,
+        // black/white), never silently the Sony gain/S-curve.
+        let inspect = DecodeService.rawInspection(url)
+        let tone = CameraExposureProfile.gpuTone(forMake: inspect?.make ?? "", model: inspect?.model ?? "")
+        var gain: Float = tone.gain
+        var toneGain: Float = tone.toneGain
+        var contrastK: Float = max(0.30, min(1.50, tone.contrastK + Float(contrastGrade) * 0.08))
+        if tone.contrastK == 0 { contrastK = 0 }
+        var tonePivot: Float = tone.tonePivot
+        var saturation: Float = tone.saturation
         var exposureGain: Float = powf(2.0, exposureEV)
         var preMul = preMulRaw
         var rgbCam = rgbCamRaw
@@ -377,7 +378,7 @@ final class GPURawRenderer: @unchecked Sendable {
     func render(_ url: URL, maxPixel: Int? = nil) -> GPURawOutput? {
         guard let gpu = renderTexture(url, maxPixel: maxPixel) else { return nil }
         let outW = gpu.width, outH = gpu.height
-        let timingOn = ProcessInfo.processInfo.environment["YUZE_GPU_TIMING"] == "1"
+        let timingOn = TestHooks.env(.gpuTiming) == "1"
         let t0 = CFAbsoluteTimeGetCurrent()
         var data = Data(count: outW * outH * 4)
         data.withUnsafeMutableBytes { p in

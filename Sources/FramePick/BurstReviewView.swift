@@ -10,7 +10,7 @@ struct BurstReviewView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "squareshape.split.3x3").font(.system(size: 18)).foregroundStyle(Color.accentColor)
+                Image(systemName: "squareshape.split.3x3").font(.system(size: 18)).foregroundStyle(AppTheme.Colors.folderIcon)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("连拍分组审阅").font(.system(size: 16, weight: .semibold))
                     Text("按 EXIF 拍摄时间 + 相机 + 画面相似度；缺少拍摄时间不自动分组").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
@@ -88,19 +88,17 @@ struct BurstReviewView: View {
                             VStack(spacing: 3) {
                                 BurstReviewThumb(url: url, isSelected: keepPath == url.path)
                                 Text(url.lastPathComponent).font(.system(size: 9)).lineLimit(1).truncationMode(.middle).frame(width: 128)
-                                if let r = state.ratings[url.path], r > 0 { Text(String(repeating: "★", count: r)).font(.system(size: 9)).foregroundStyle(.yellow.opacity(0.85)) }
+                                if let r = state.ratings[url.path], r > 0 { RatingView(rating: r, variant: .compact) }
                             }
                             .padding(4)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(keepPath == url.path ? Color.accentColor.opacity(0.25) : Color.clear))
-                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(keepPath == url.path ? Color.accentColor : Color.white.opacity(0.08), lineWidth: 1))
+                            .background(RoundedRectangle(cornerRadius: 6).fill(keepPath == url.path ? AppTheme.Colors.raised : Color.clear))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(keepPath == url.path ? AppTheme.Colors.multiBorder.opacity(0.7) : AppTheme.Colors.hairline, lineWidth: 1))
                         }.buttonStyle(.plain)
                     }
                 }
             }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.08)))
+        .overlayCard()
     }
 }
 

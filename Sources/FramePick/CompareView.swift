@@ -24,7 +24,7 @@ struct CompareOverlay: View {
     private static let maxZoom: CGFloat = 4.0
 
     private static var debugInitialZoom: CGFloat {
-        let v = Double(ProcessInfo.processInfo.environment["YUZE_COMPARE_ZOOM"] ?? "1") ?? 1
+        let v = Double(TestHooks.env(.compareZoom) ?? "1") ?? 1
         return CGFloat(min(8.0, max(1.0, v)))
     }
 
@@ -98,13 +98,16 @@ struct CompareOverlay: View {
             // Zoom semantics match the main viewer: 100% = 1 original-image pixel per
             // device pixel. Compare panes still use a 2048px preview texture, so >100%
             // may upscale; fit adjusts the ratio to the current cell size.
-            let original = list.first.flatMap { pixelSizes[$0.path] }
+            let originalSize = list.first.flatMap { pixelSizes[$0.path] }
                 ?? images[list.first?.path ?? ""].map { CGSize(width: $0.width, height: $0.height) }
-                ?? CGSize(width: 1, height: 1)
             let imageAreaW = max(1, cellW - 12)
             let imageAreaH = max(1, cellH - 12 - 22)
-            let fitRatio = min(imageAreaW * displayScale / max(original.width, 1),
-                               imageAreaH * displayScale / max(original.height, 1))
+            // Until the first preview/original size arrives, don't show a fabricated
+            // ratio from a 1x1 fallback (that produced a transient 45300% label).
+            let fitRatio: CGFloat = originalSize.map { original in
+                min(imageAreaW * displayScale / max(original.width, 1),
+                    imageAreaH * displayScale / max(original.height, 1))
+            } ?? 0
             VStack(spacing: spacing) {
                 HStack(spacing: 10) {
                     Text(state.compareSelection.count >= 2
@@ -122,38 +125,33 @@ struct CompareOverlay: View {
                             .truncationMode(.middle)
                     }
                     Spacer()
-                    Button("−") { setZoom(zoom / 1.25, maxPan: panLimit) }
-                        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.65))
-                        .frame(width: 22, height: 22).contentShape(Rectangle())
-                        .help("缩小对比（− 键）")
-                    Text("\(Int((fitRatio * zoom * 100).rounded()))%")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(zoom == 1 ? Color.white.opacity(0.42) : Color.white.opacity(0.88))
-                        .frame(width: 46)
-                        .help("100% = 原图 1 像素对屏幕 1 设备像素；适应窗口时为 \(Int((fitRatio * 100).rounded()))%；对比预览分辨率约 2048px")
-                    Button("+") { setZoom(zoom * 1.25, maxPan: panLimit) }
-                        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.65))
-                        .frame(width: 22, height: 22).contentShape(Rectangle())
-                        .help("放大对比（+ 键）")
-                    Button("适应") { setZoom(1.0, maxPan: panLimit) }
-                        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.7))
-                        .help("适应窗口（Z 键）")
-                    Button("100%") { setZoom(1.0 / max(fitRatio, 0.0001), maxPan: panLimit) }
-                        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.7))
-                        .help("按原图像素 1:1 显示（对比预览可能被放大）")
+                    ZoomSegmentedControl(
+                        percentText: fitRatio > 0 ? "\(Int((fitRatio * zoom * 100).rounded()))%" : "—",
+                        isFit: zoom <= 1.001,
+                        isActual: fitRatio > 0 && abs(fitRatio * zoom - 1.0) < 0.01,
+                        onZoomOut: { setZoom(zoom / 1.25, maxPan: panLimit) },
+                        onZoomIn: { setZoom(zoom * 1.25, maxPan: panLimit) },
+                        onFit: { setZoom(1.0, maxPan: panLimit) },
+                        onActual: { if fitRatio > 0 { setZoom(1.0 / fitRatio, maxPan: panLimit) } },
+                        compact: true,
+                        outHelp: "缩小对比（− 键）",
+                        inHelp: "放大对比（+ 键）",
+                        fitHelp: "适应窗口（Z 键）",
+                        actualHelp: "100% = 原图 1 像素对屏幕 1 设备像素；对比预览可能被放大"
+                    )
                     if state.compareSelection.count < 2 {
                         Button("◀") { state.shiftCompare(-1) }
-                            .buttonStyle(.plain).foregroundStyle(.white.opacity(0.7))
+                            .buttonStyle(FrameButtonStyle(kind: .icon))
                             .help("上一组")
                         Button("▶") { state.shiftCompare(1) }
-                            .buttonStyle(.plain).foregroundStyle(.white.opacity(0.7))
+                            .buttonStyle(FrameButtonStyle(kind: .icon))
                             .help("下一组")
                     }
                     Button("关闭") { state.closeCompare() }
-                        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.85))
+                        .buttonStyle(FrameButtonStyle())
                 }
                 .font(.system(size: 11, weight: .medium))
-                .frame(height: 26)
+                .frame(height: 28)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing), count: cols), spacing: spacing) {
                     ForEach(list, id: \.path) { url in
                         VStack(spacing: 5) {
@@ -205,20 +203,23 @@ struct CompareOverlay: View {
                                     .truncationMode(.middle)
                                 Spacer(minLength: 4)
                                 let rating = state.rating(for: url)
-                                Text(String(repeating: "★", count: rating) + String(repeating: "☆", count: 5 - rating))
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.30).opacity(0.9))
+                                // Read-only, shared RatingView footer; never intercepts
+                                // pane tap/drag/pan/zoom gestures.
+                                RatingView(rating: rating, variant: .footer, starSize: 10,
+                                           hitSize: CGSize(width: 12, height: 14))
+                                    .allowsHitTesting(false)
                             }
                         }
                         .padding(6)
                         .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color.white.opacity(0.035))
+                            RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
+                                .fill(AppTheme.Colors.raised.opacity(0.94))
                         )
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                            RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
+                                .stroke(AppTheme.Colors.hairline, lineWidth: 1)
                         )
+                        .shadow(color: .black.opacity(0.22), radius: 4, x: 0, y: 2)
                         .frame(height: cellH)
                         .help("点击将 \(url.lastPathComponent) 设为当前照片；双指捏合/拖动可同步缩放平移")
                         .task(id: url.path) {

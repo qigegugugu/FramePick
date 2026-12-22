@@ -34,9 +34,9 @@ FramePick 把这件事做轻：
 
 ## 版本策略与当前版本
 
-- **GitHub Releases 只保留大版本**：`v1.0.0`（首个公开版，原 v0.40.0 构建）与 `v1.0.1`（当前整合版，内部构建 64）。中间的 v0.41–v0.42 迭代版本已合并清理，不再单独发布。
-- 有明确用户价值的一组改动可以发 **1.0.x** 这类小版本（当前 `1.0.1`，内部 `CFBundleVersion` 64）；**维护者要求上传发布时，在当前外部版本末位 +0.0.1（当前 1.0.1 → 下次上传为 1.0.2）**；内部构建号随每次本地构建递增即可，但平时极小调整不单独上传、不随意发版。
-- **v1.0.1 是当前完整版**，包含自 v1.0.0 以来的全部改进：DxO PureRAW 原文件/副本交接、默认关闭的可选可信连拍分组（500 张/相似度 0.75）、界面设置持久化与恢复默认、GitHub 更新检查、RAF 高质量优先直出与相邻预取、Bayer 稳定 zoom 直出 full 与空闲 full 预取、放大切图跟随对焦点且不延迟跳动、对比模式按原图比例缩放/鼠标与双指平移修复、EV/对比按钮命中区与边界反馈、自动聚焦新建文件夹、常用快捷键与应用内快捷键说明（⌘/）。
+- **GitHub Releases 只保留大版本**：`v1.0.0`（首个公开版，原 v0.40.0 构建）与 `v1.0.1`（已发布，内部构建 65）。中间的 v0.41–v0.42 迭代版本已合并清理，不再单独发布。
+- Gate 5D 本地收尾版本为 **`v1.0.2`，内部 `CFBundleVersion` 66**：外部版本末位 +1，避免与已发布的 v1.0.1 build 65 的 DMG 同名资产冲突（不覆盖 v1.0.1）。**本产物尚未上传/push。**
+- **v1.0.1 是已发布完整版**，包含自 v1.0.0 以来的全部改进：DxO PureRAW 原文件/副本交接、默认关闭的可选可信连拍分组（500 张/相似度 0.75）、界面设置持久化与恢复默认、GitHub 更新检查、RAF 高质量优先直出与相邻预取、Bayer 稳定 zoom 直出 full 与空闲 full 预取、放大切图跟随对焦点且不延迟跳动、对比模式按原图比例缩放/鼠标与双指平移修复、EV/对比按钮命中区与边界反馈、自动聚焦新建文件夹、常用快捷键与应用内快捷键说明（⌘/）。
 
 ## 历史更新（v0.42.0，已并入 v1.0.1）
 
@@ -231,6 +231,35 @@ scripts/                 构建、回归、DMG 打包、性能检查
 docs/                    使用说明、开发说明、截图与历史记录
 LICENSES/                第三方许可
 ```
+
+## Gate 5C 发布状态、隐私与日志
+
+- **当前发布为 ad-hoc 签名、未公证**（本机无 Developer ID identity；`codesign -dv` Signature=adhoc, TeamIdentifier=not set）。右侧「仍要打开」/右键打开说明继续有效；`spctl` 在本机 accepted 只因 `override=security disabled`，不等于公证。
+- **Gate5E 最终记录**：[Gate5E-最终验收与发布步骤](docs/Gate5E-最终验收与发布步骤.md)；**v1.0.2 build 66** 仍为待上传产物（未 push/未上传/未 tag/未合并 main）。真正干净 macOS 14 未做；`/opt/homebrew` 移动因权限失败，改用 sandbox deny-read `/opt/homebrew` 验证 DMG app（ExifTool 13.55 读 canon.cr3 成功、文件夹打开/正常退出 rc=0），属于替代证据；GUI 核心手工项未做。
+- 发布说明：[Release Notes v1.0.2](docs/Release-Notes-v1.0.2.md)。未完成项和手工风险如实列出。
+- **Gate5D 发布收尾版本为 v1.0.2 build 66**（本次未上传/push）：`dist/FramePick-1.0.2-arm64.dmg` SHA256 `063a655883bbd0cd31880c45fd6a65b1221f749015518376823783802e25192b`；已发布的 v1.0.1 build 65 本地旧资产未覆盖。DMG 含 Applications 链接，无 InternalTest 水印；InternalTest 打包拒绝；app 全部 Mach-O 为 arm64，`otool -L` 无 `/opt/homebrew`/`/usr/local` 硬路径（移除了 ExifTool 的两个可选 LZMA/Brotli XS codec 以自包含）。最终 DMG 内 ExifTool 13.55 已实测读取 Sony/Canon R/R6/Nikon/Fuji S5000/OM/Panasonic EXIF/镜头/对焦字段。GUI 手工项对比/对焦、只读 XMP 提示、冲突二次确认、退出未落盘、ENOSPC GUI 未做；无真正干净 macOS 14 机器验证。详见 [Gate5D 发布收尾记录](docs/Gate5D-发布收尾记录.md)。
+- **隐私**：不上传照片/不收集路径、无自动遥测；更新检查不自动上传照片；诊断日志仅 InternalTest/Debug opt-in，Release 不读取/不输出 TRACE，Release 零 YUZE_* 字符串；InternalTest trace 把绝对路径 token 脱敏为 basename（空格/中文/Unicode 路径测试通过）。`failureDetails`/XMP stderr 敏感路径走 `PathRedactor`。
+- **已知边界（如实）**：未做真实 Lightroom/Bridge/Capture One XMP 导出样本（SKIP）；ENOSPC 仅 XMP 写测试（hdiutil 4MB 映像）；GUI 退出未落盘/GUI 冲突提示/GUI ENOSPC 未实测；Fujifilm S5000 仅嵌入预览/CPU 回退，不是 X-Trans；CPU fallback 未校准；全锁性能 75.7 iter/s（约无锁 29%，单窗口约 7% 下降）；其他品牌/portrait/线性 DNG/非 JPEG 预览 SKIP。
+- **无真正干净 macOS 14 机器验证**；仅有 stripped-env 启动/退出（PATH=/usr/bin:/bin）及依赖/架构检查。未签名/公证（无证书/账号）。详见 [Gate5C 发布与验收记录](docs/Gate5C-发布与验收记录.md)。
+
+## Gate 4.6 跨品牌 RAW（本地公开样本诊断与样本级校准）
+
+用 raw.pixls.us 的 CC0 样本补测 Canon EOS R/R6、Nikon D70s、Fujifilm S5000（非 X-Trans）、Olympus E-10、Panasonic DMC-LX7（均只放 `/tmp`，不入库）：C inspect/preview/unpack/decode 全部通过，但 neutral GPU 相比嵌入 JPEG 整体偏暗。现为**具体型号+单张样本的平均亮度 gain 校准**：Canon EOS R（2.02）、Canon EOS R6（2.31）、Nikon D70s（1.28）、Olympus E-10（1.15，预览仅 160×120，证据弱）、Panasonic DMC-LX7（1.67）。512px mean 差从 -7…-34 降到约 ±3/255 内，但仍有残余 RGB 通道差；**这不是完整色彩科学，不是逐 ISO/全型号校准**；D70s/LX7 是旧机型，不代表现代机型；Canon 仅 EOS R/R6 单样本。Sony 基线未变；其他未校准 Bayer 走 neutral GPU；Fujifilm S5000 是旧 SuperCCD 非标准 CFA，已 block GPU，实测 Apple RAW 不支持；实际走嵌入 JPEG 预览（1280×960），随后 CPU half fallback 状态标注为 `CPU 回退 · 非标准 RAW`（2012×1520）；**不是 X-Trans/Fujifilm RAF 已验证**。真正 X-Trans RAF、portrait flip、线性 DNG、非 JPEG/缺失预览、非标准 pitch 仍无样本 SKIP。CPU fallback 尚未按型号校准，可能和 GPU 跳色。详见 [Gate4.6 报告](docs/Gate4.6-跨品牌RAW诊断与校准.md) 与 [Gate4C 技术债/发布清单](docs/Gate4C-技术债收口与Gate5发布清单.md)。
+
+## Gate 4.5 Canon CR3 专项（本地公开样本诊断）
+
+已用公网 Photoprism 示例 Canon EOS R CR3（仅 `/tmp` 本地测试，不入库、不提交）验证：`cb_inspect_raw` gpu=1、flip=0、Bayer unpack/decode yes；Gate4A 原先禁用未校准 Canon GPU，改走 Apple RAW（zoom 417ms / full 835ms、首屏 6720×4482 与最终 4480 不一致）。修复后未校准 Bayer 走 **neutral GPU tone**（LibRaw black/white/preMul/rgbCam，不含 Sony 专用 gain/S 曲线/饱和度）：首屏 111ms、zoom 15ms、full 101ms、首屏/最终一致 6742×4498。详细诊断/测试见 [Gate4.5 Canon CR3 报告](docs/Gate4.5-Canon-CR3专项诊断与修复.md)。
+**未做 Canon 曝光/色调数值校准**；neutral 是安全高质量 GPU 路径。Canon R6/其他 CR3/CRAW/双像素、非 Sony 其他品牌仍缺样本/未验证。
+
+## Gate 4A 跨相机曝光策略
+
+- **Sony 基线保留**（GPU gain `2.15` / `toneGain 0.99` / `contrastK 0.90` / `tonePivot 0.42` / `saturation 1.08`；CPU `no_auto_bright=1, bright=2.1, gamm 1/2.4, 12.92`）。
+- **非 Sony 未校准 Bayer 不再套用 Sony 基线**：`CameraExposureProfile` 目前只有 `sonyBaseline`；未校准机型 `GPURawRenderer.supports=false`，走 Apple RAW 高质量路径（若 `CIRAWFilter` 支持）或嵌入预览/ImageIO 路径；CPU LibRaw fallback 使用安全默认（`no_auto_bright=0`, `bright=1.0`，LibRaw 默认 gamma）。stderr 记一条未校准路由提示，不弹窗。详见 [Gate4A 跨相机曝光与安全降级](docs/Gate4A-跨相机曝光与安全降级.md)。
+- 目前只有 CC0 Sony ILCE-7S 样本做了自动回归；Canon/Nikon/Fuji X-Trans/OM/Panasonic 的公开样本缺失时显式 SKIP，**不宣称这些相机曝光已校准**。未改已验收 UI 视觉/几何。Gate4B 已新增 Apple RAW/ImageIO Swift 层 fallback 集成测试（ImageIO 合成 JPEG 通过；Apple RAW 用 CC0 Sony 样本 opt-in 通过）；公开多品牌样本下载超时，CR3/NEF/RAF/ORF/RW2 等仍未验证。详见 [Gate4B 报告](docs/Gate4B-公开样本与AppleRAW回退矩阵.md)。
+
+## Gate 3B 支持状态（实测边界）
+
+Gate 3B 的格式矩阵只使用公开/可分发 CC0 CC0 Sony ILCE-7S ARW 已验证 `cb_inspect_raw/cb_extract_preview/cb_unpack_raw/cb_decode_raw` 与 Bayer GPU=1；X-Trans、线性 DNG、非 JPEG/缺失预览、非标准 pitch、portrait flip=5/6、Canon CR3/Nikon NEF/Panasonic RW2 等缺少公开样本时**显式跳过，未验证**；不得将历史相机支持说明理解为这些格式已通过 Gate 3B。详见 [Gate3B 格式矩阵与支持矩阵](docs/Gate3B-格式矩阵与支持矩阵.md)。
 
 ## 已知限制（诚实说明）
 

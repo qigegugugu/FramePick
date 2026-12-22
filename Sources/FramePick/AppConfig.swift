@@ -70,7 +70,7 @@ struct AppConfig: Codable, Equatable, Sendable {
     /// Hard safety cap for one burst group (A1 20–30 fps bird bursts can be 100+ frames).
     var burstMaxSize: Int = 500
     // v0.42 optional launch-time GitHub release check (manual check is always available).
-    var autoCheckUpdates: Bool = false
+    var autoCheckUpdates: Bool = true
 
     var defaultSelectionFilter: (rating: Int, flag: FlagFilter, color: ColorFilter) {
         let r = max(0, min(5, defaultRatingFilter))
@@ -101,6 +101,13 @@ struct AppConfig: Codable, Equatable, Sendable {
         c.windowWidth = max(720, min(5000, windowWidth))
         c.windowHeight = max(460, min(4000, windowHeight))
         c.cacheDirectory = cacheDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+        if c.cacheMode == .global, !c.cacheDirectory.isEmpty,
+           CacheLocation.validatedGlobalRoot(path: c.cacheDirectory) == nil {
+            // Unsafe paths must never reach CacheLocation/clearDiskCache. Keep the
+            // app safe by falling back to memory-only; AppConfigStore surfaces a notice.
+            c.cacheMode = .memoryOnly
+            c.cacheDirectory = ""
+        }
         c.pureRawCopyDirectory = pureRawCopyDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
         c.focusPeakingMode = max(0, min(3, focusPeakingMode))
         c.burstMaxSize = max(2, min(2000, burstMaxSize))
@@ -114,13 +121,18 @@ final class AppConfigStore: @unchecked Sendable {
     private let lock = NSLock()
     private var stored: AppConfig
     private var loaded = false
+    private var pendingNotice: String?
+    private let directory: URL
 
-    private init() { stored = AppConfig() }
+    private init() {
+        self.directory = Self.supportDirectory
+        self.stored = AppConfig()
+    }
 
-    var config: AppConfig {
-        lock.lock(); defer { lock.unlock() }
-        if !loaded { stored = Self.loadFromDisk() ?? AppConfig(); loaded = true }
-        return stored
+    /// Testing seam: keeps tests away from the real Application Support config.
+    init(testingDirectory: URL) {
+        self.directory = testingDirectory
+        self.stored = AppConfig()
     }
 
     static var supportDirectory: URL {
@@ -130,51 +142,106 @@ final class AppConfigStore: @unchecked Sendable {
     }
 
     static var configURL: URL { supportDirectory.appendingPathComponent("config.json") }
+    var configFileURL: URL { directory.appendingPathComponent("config.json") }
 
-    private static func loadFromDisk() -> AppConfig? {
-        guard let data = try? Data(contentsOf: configURL) else { return nil }
-        guard let cfg = try? JSONDecoder().decode(AppConfig.self, from: data), cfg.schemaVersion == 1 else { return nil }
-        return cfg.normalized()
+    /// A human-readable notice set when a persisted/imported cache path was rejected
+    /// (fallback memoryOnly) or a corrupt config was backed up. Caller consumes once.
+    func takePendingConfigNotice() -> String? {
+        lock.lock(); defer { lock.unlock() }
+        let n = pendingNotice; pendingNotice = nil; return n
     }
 
-    private func saveToDisk(_ config: AppConfig) {
+    private static func cacheFallbackNotice(raw: AppConfig, normalized: AppConfig) -> String? {
+        let hadPath = raw.cacheMode == .global && !raw.cacheDirectory.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard hadPath, normalized.cacheMode == .memoryOnly else { return nil }
+        return "缓存目录路径不安全，已回退为仅内存缓存（不会读/写/清空该目录）：\(raw.cacheDirectory)"
+    }
+
+    var config: AppConfig {
+        lock.lock(); defer { lock.unlock() }
+        if !loaded {
+            let result = Self.loadFromDisk(at: configFileURL)
+            stored = result.config ?? AppConfig()
+            if let notice = result.notice { pendingNotice = notice }
+            loaded = true
+        }
+        return stored
+    }
+
+    private static func loadFromDisk(at url: URL) -> (config: AppConfig?, notice: String?) {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return (nil, nil) }
+        guard let data = try? Data(contentsOf: url) else {
+            return (nil, "无法读取配置文件，已使用默认设置")
+        }
+        guard let raw = try? JSONDecoder().decode(AppConfig.self, from: data), raw.schemaVersion == 1 else {
+            let stamp = Int(Date().timeIntervalSince1970)
+            let backup = url.deletingLastPathComponent().appendingPathComponent("config.corrupt-\(stamp)-\\(UUID().uuidString.prefix(6)).json")
+            let backedUp = (try? fm.copyItem(at: url, to: backup)) != nil
+            return (nil, backedUp ? "配置文件损坏，已备份为 \(backup.lastPathComponent) 并恢复默认设置" : "配置文件损坏，恢复默认设置（损坏文件备份失败）")
+        }
+        let normalized = raw.normalized()
+        return (normalized, cacheFallbackNotice(raw: raw, normalized: normalized))
+    }
+
+    /// Must be called with `lock` held; serializes config writes with the in-memory update.
+    private func saveToDiskLocked(_ config: AppConfig) {
         do {
-            try FileManager.default.createDirectory(at: Self.supportDirectory, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try enc.encode(config).write(to: Self.configURL, options: .atomic)
+            try enc.encode(config).write(to: configFileURL, options: .atomic)
         } catch {
             FileHandle.standardError.write("FramePick: config save failed: \(error.localizedDescription)\n".data(using: .utf8)!)
+            let msg = "配置保存失败：\(error.localizedDescription)"
+            pendingNotice = [pendingNotice, msg].compactMap { $0 }.joined(separator: "；")
         }
     }
 
     @discardableResult
     func replace(with newConfig: AppConfig) -> AppConfig {
         let normalized = newConfig.normalized()
-        lock.lock(); stored = normalized; loaded = true; lock.unlock()
-        saveToDisk(normalized)
+        let fallback = Self.cacheFallbackNotice(raw: newConfig, normalized: normalized)
+        lock.lock()
+        stored = normalized
+        loaded = true
+        if let fallback = fallback { pendingNotice = fallback }
+        saveToDiskLocked(normalized)
+        lock.unlock()
         return normalized
     }
 
     func resetToDefaults() -> AppConfig { replace(with: AppConfig()) }
 
     func exportData() throws -> Data {
+        lock.lock(); defer { lock.unlock() }
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try enc.encode(config)
+        return try enc.encode(stored)
     }
 
     /// Validates schemaVersion == 1 and enum fields; returns normalized config without writing.
     static func decodeForImport(_ data: Data) throws -> AppConfig {
-        let cfg = try JSONDecoder().decode(AppConfig.self, from: data)
-        guard cfg.schemaVersion == 1 else {
+        try inspectImport(data).0
+    }
+
+    private static func inspectImport(_ data: Data) throws -> (AppConfig, String?) {
+        let raw = try JSONDecoder().decode(AppConfig.self, from: data)
+        guard raw.schemaVersion == 1 else {
             throw NSError(domain: "FramePick.Config", code: 1,
-                          userInfo: [NSLocalizedDescriptionKey: "不支持的配置 schemaVersion：\(cfg.schemaVersion)（需要 1）"])
+                          userInfo: [NSLocalizedDescriptionKey: "不支持的配置 schemaVersion：\(raw.schemaVersion)（需要 1）"])
         }
-        return cfg.normalized()
+        let normalized = raw.normalized()
+        return (normalized, cacheFallbackNotice(raw: raw, normalized: normalized))
     }
 
     func importJSON(_ data: Data) throws -> AppConfig {
-        let cfg = try Self.decodeForImport(data)
-        return replace(with: cfg)
+        let (normalized, fallback) = try Self.inspectImport(data)
+        lock.lock()
+        stored = normalized
+        loaded = true
+        if let fallback = fallback { pendingNotice = fallback }
+        saveToDiskLocked(normalized)
+        lock.unlock()
+        return normalized
     }
 }
 
@@ -183,6 +250,8 @@ final class AppConfigStore: @unchecked Sendable {
 /// photo folder (`.framepick-cache`).
 final class CacheLocation: @unchecked Sendable {
     static let shared = CacheLocation()
+    static let markerName = ".framepick-cache-marker"
+    static let projectCacheDirectoryName = ".framepick-cache"
     private let lock = NSLock()
     private var root: URL?
 
@@ -191,30 +260,84 @@ final class CacheLocation: @unchecked Sendable {
     static var defaultGlobalRoot: URL {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Caches")
-        return base.appendingPathComponent("local.yuze.culler", isDirectory: true).appendingPathComponent("FramePick", isDirectory: true)
+        return base.appendingPathComponent("local.yuze.culler", isDirectory: true)
+            .appendingPathComponent("FramePick", isDirectory: true)
     }
 
-    /// Computes root for a config/folder without applying it (testable).
+    private static func isInsideOrEqual(_ candidate: URL, _ base: URL) -> Bool {
+        let cp = candidate.standardizedFileURL.path
+        let bp = base.standardizedFileURL.path
+        return cp == bp || cp.hasPrefix(bp.hasSuffix("/") ? bp : bp + "/")
+    }
+
+    /// Validate a global cache root. Only app-specific roots are accepted:
+    /// - the default `~/Library/Caches/local.yuze.culler/FramePick` (or a child)
+    /// - a named `.framepick-cache` root (marker required before clear)
+    /// Root, home and ancestors of home are always rejected. Paths are canonicalized
+    /// before evaluation, so a symlink pointing at a user directory is rejected.
+    static func validatedGlobalRoot(path: String, projectFolder: URL? = nil) -> URL? {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        guard expanded.hasPrefix("/") else { return nil }
+        let candidate = URL(fileURLWithPath: expanded, isDirectory: true)
+            .standardizedFileURL.resolvingSymlinksInPath()
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath()
+        let defaultRoot = defaultGlobalRoot.standardizedFileURL.resolvingSymlinksInPath()
+        let cpath = candidate.path
+        guard cpath != "/", cpath != home.path else { return nil }
+        // Never allow a cache root that is an ancestor of the user's home.
+        guard !home.path.hasPrefix(cpath.hasSuffix("/") ? cpath : cpath + "/") else { return nil }
+        let allowedByDefault = isInsideOrEqual(candidate, defaultRoot)
+        let allowedByName = candidate.lastPathComponent == projectCacheDirectoryName
+        guard allowedByDefault || allowedByName else { return nil }
+        if let project = projectFolder?.standardizedFileURL.resolvingSymlinksInPath() {
+            if cpath == project.path { return nil }
+            if project.path.hasPrefix(cpath + "/") { return nil } // cache root is an ancestor of photos
+            if cpath.hasPrefix(project.path + "/") && candidate.lastPathComponent != projectCacheDirectoryName { return nil }
+        }
+        return candidate
+    }
+
+    /// Computes root for a config/folder without applying it. Returns nil for any
+    /// unsafe/unrecognized path; `AppConfig.normalized()` turns that into memoryOnly.
     static func resolveRoot(config: AppConfig, projectFolder: URL?) -> URL? {
         switch config.cacheMode {
         case .memoryOnly:
             return nil
         case .global:
-            if !config.cacheDirectory.isEmpty {
-                let expanded = (config.cacheDirectory as NSString).expandingTildeInPath
-                return URL(fileURLWithPath: expanded, isDirectory: true)
+            let dir = config.cacheDirectory.trimmingCharacters(in: .whitespacesAndNewlines)
+            if dir.isEmpty {
+                return defaultGlobalRoot.standardizedFileURL.resolvingSymlinksInPath()
             }
-            return defaultGlobalRoot
+            return validatedGlobalRoot(path: dir, projectFolder: projectFolder)
         case .project:
-            guard let folder = projectFolder else { return nil }
-            return folder.appendingPathComponent(".framepick-cache", isDirectory: true)
+            guard let folder = projectFolder?.standardizedFileURL.resolvingSymlinksInPath() else { return nil }
+            let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.resolvingSymlinksInPath()
+            guard folder.path != "/", folder.path != home.path else { return nil }
+            let root = folder.appendingPathComponent(projectCacheDirectoryName, isDirectory: true)
+            return validatedGlobalRoot(path: root.path, projectFolder: folder)
         }
+    }
+
+    private static func markerURL(for root: URL) -> URL {
+        root.appendingPathComponent(markerName, isDirectory: false)
     }
 
     func configure(config: AppConfig, projectFolder: URL?) {
         let resolved = Self.resolveRoot(config: config, projectFolder: projectFolder)
-        if let root = resolved { try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true) }
-        lock.lock(); root = resolved; lock.unlock()
+        var applied: URL?
+        if let resolved = resolved {
+            do {
+                try FileManager.default.createDirectory(at: resolved, withIntermediateDirectories: true)
+                let marker = Self.markerURL(for: resolved)
+                if !FileManager.default.fileExists(atPath: marker.path) {
+                    try "FramePick app cache root v1\n".data(using: .utf8)!.write(to: marker, options: .atomic)
+                }
+                applied = resolved
+            } catch { applied = nil }
+        }
+        lock.lock(); root = applied; lock.unlock()
     }
 
     var currentRoot: URL? {
@@ -229,13 +352,23 @@ final class CacheLocation: @unchecked Sendable {
         return dir
     }
 
-    /// Clear disk thumbnails; memory caches are unaffected until restart/folder switch.
-    /// Returns true if a configured cache directory was removed.
+    /// Clear ONLY `root/thumbnails/`. The root, its marker and any other files are
+    /// never deleted. Extra checks protect against swapped/symlinked roots or dirs.
     @discardableResult
     func clearDiskCache() -> Bool {
-        guard let root = currentRoot, FileManager.default.fileExists(atPath: root.path) else { return false }
-        do { try FileManager.default.removeItem(at: root); try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true); return true }
-        catch { return false }
+        guard let root = currentRoot else { return false }
+        let canonical = root.standardizedFileURL.resolvingSymlinksInPath()
+        guard canonical.path == root.standardizedFileURL.path else { return false }
+        let marker = Self.markerURL(for: root)
+        guard FileManager.default.fileExists(atPath: marker.path) else { return false }
+        let thumbs = root.appendingPathComponent("thumbnails", isDirectory: true)
+        let values = try? thumbs.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+        if values?.isSymbolicLink == true || values?.isDirectory != true { return false }
+        guard FileManager.default.fileExists(atPath: thumbs.path) else { return false }
+        do {
+            try FileManager.default.removeItem(at: thumbs)
+            return true
+        } catch { return false }
     }
 }
 
@@ -297,6 +430,6 @@ extension AppConfig {
         followFocusWhenZoomed = try c.decodeIfPresent(Bool.self, forKey: .followFocusWhenZoomed) ?? true
         enableBurstGrouping = try c.decodeIfPresent(Bool.self, forKey: .enableBurstGrouping) ?? false
         burstMaxSize = try c.decodeIfPresent(Int.self, forKey: .burstMaxSize) ?? 500
-        autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? false
+        autoCheckUpdates = try c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates) ?? true
     }
 }

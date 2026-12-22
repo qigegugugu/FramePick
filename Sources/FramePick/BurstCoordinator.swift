@@ -12,6 +12,7 @@ final class BurstCoordinator: ObservableObject {
     @Published var lastScanNote = ""
     @Published private(set) var canUndo = false
     private var undoFlags: [(url: URL, flag: String)] = []
+    private var scanGeneration = 0
     weak var host: AppState?
 
     var isEnabled: Bool { AppConfigStore.shared.config.enableBurstGrouping }
@@ -22,6 +23,8 @@ final class BurstCoordinator: ObservableObject {
             groups = []; lastScanNote = "连拍分组已关闭（可在「配置」菜单开启）"; scanning = false; return
         }
         scanning = true
+        scanGeneration &+= 1
+        let myGen = scanGeneration
         lastScanNote = "正在读取拍摄时间并比较相邻画面…"
         let files = host.files
         let maxSize = AppConfigStore.shared.config.burstMaxSize
@@ -29,7 +32,7 @@ final class BurstCoordinator: ObservableObject {
                                                 fastFingerprint: { BurstDetector.fastFingerprint(for: $0) }) { url in
             await host.thumbnail(for: url, maxPixel: 64)
         }
-        guard self.host != nil else { scanning = false; return }
+        guard self.host != nil, myGen == scanGeneration else { if myGen == scanGeneration { scanning = false }; return }
         groups = result
         scanning = false
         if result.isEmpty {
@@ -62,5 +65,6 @@ final class BurstCoordinator: ObservableObject {
         host.setTransferNotice("已撤销上次连拍打组标记（恢复打组前的旗标）")
     }
 
-    func clear() { groups = []; undoFlags = []; canUndo = false; lastScanNote = "" }
+    func cancelScan() { scanGeneration &+= 1; scanning = false }
+    func clear() { cancelScan(); groups = []; undoFlags = []; canUndo = false; lastScanNote = "" }
 }

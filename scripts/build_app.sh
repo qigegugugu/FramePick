@@ -4,9 +4,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release
-BIN_DIR="$(swift build -c release --show-bin-path)"
+CONFIG="${FRAMEPICK_BUILD_CONFIG:-release}"
+EXTRA_FLAGS=""
 APP="build/FramePick.app"
+if [ "${FRAMEPICK_INTERNAL_TESTING:-0}" = "1" ]; then
+    EXTRA_FLAGS="-Xswiftc -DFRAMEPICK_INTERNAL_TESTING"
+    APP="build/FramePick-InternalTest.app"
+fi
+swift build -c "$CONFIG" $EXTRA_FLAGS
+BIN_DIR="$(swift build -c "$CONFIG" $EXTRA_FLAGS --show-bin-path)"
 
 LIBRAW_PREFIX="${LIBRAW_PREFIX:-/opt/homebrew/opt/libraw}"
 LIBOMP_PREFIX="${LIBOMP_PREFIX:-/opt/homebrew/opt/libomp}"
@@ -18,6 +24,14 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks" "$APP/Contents/Resources/LICENSES"
 cp "$BIN_DIR/FramePick" "$APP/Contents/MacOS/FramePick"
 cp Resources/Info.plist "$APP/Contents/Info.plist"
+if [ "${FRAMEPICK_INTERNAL_TESTING:-0}" = "1" ]; then
+    # Internal-only test build: distinct bundle id/name + watermark so it can never
+    # be mistaken for or packaged as the Release app.
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier local.yuze.culler.internaltest" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName FramePick InternalTest" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleName FramePick InternalTest" "$APP/Contents/Info.plist"
+    printf 'INTERNAL TEST BUILD — includes YUZE_* test hooks. DO NOT DISTRIBUTE.\n' > "$APP/Contents/Resources/INTERNAL_TEST_BUILD.txt"
+fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 cp -R LICENSES/. "$APP/Contents/Resources/LICENSES/"
@@ -84,6 +98,10 @@ fi
 if [ -d Resources/ExifTool ]; then
     rm -rf "$APP/Contents/Resources/ExifTool"
     cp -R Resources/ExifTool "$APP/Contents/Resources/ExifTool"
+    # Gate 5C: these optional ExifTool XS codecs (LZMA/Brotli) were built against
+    # /opt/homebrew dylibs; removing them keeps the Release app self-contained.
+    rm -rf "$APP/Contents/Resources/ExifTool/lib/darwin-thread-multi-2level/auto/Compress/Raw/Lzma/Lzma.bundle"
+    rm -rf "$APP/Contents/Resources/ExifTool/lib/darwin-thread-multi-2level/auto/IO/Compress/Brotli/Brotli.bundle"
 fi
 
 # Sign bundled dylibs first, then the app. Default is ad-hoc (local testing).

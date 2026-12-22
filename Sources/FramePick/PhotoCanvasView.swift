@@ -349,10 +349,7 @@ final class PhotoNSView: NSView {
     }
 
     private func fitRatio() -> CGFloat {
-        let scale = backingScale
-        let viewW = max(bounds.width * scale, 1)
-        let viewH = max(bounds.height * scale, 1)
-        return min(viewW / max(pixelSize.width, 1), viewH / max(pixelSize.height, 1))
+        CanvasGeometry.fitRatio(pixelSize: pixelSize, backingScale: backingScale, bounds: bounds)
     }
 
     private var currentRatio: CGFloat {
@@ -441,8 +438,9 @@ final class PhotoNSView: NSView {
         let c: CGPoint = (manualRatio == nil || !hasCenter)
             ? CGPoint(x: imgW / 2, y: imgH / 2)
             : center
-        let originX = bounds.midX - c.x * pointsPerPixel
-        let originY = bounds.midY - (imgH - c.y) * pointsPerPixel
+        let available = CanvasGeometry.availableRect(in: bounds)
+        let originX = available.midX - c.x * pointsPerPixel
+        let originY = available.midY - (imgH - c.y) * pointsPerPixel
         let dest = CGRect(
             x: originX, y: originY,
             width: imgW * pointsPerPixel, height: imgH * pointsPerPixel

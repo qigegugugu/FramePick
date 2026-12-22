@@ -24,7 +24,7 @@ extension ContentView {
             }) {
                 Image(systemName: "sidebar.left")
             }
-            .buttonStyle(PillButtonStyle(active: state.showSidebar, horizontal: 8))
+            .buttonStyle(FrameButtonStyle(kind: .icon, active: state.showSidebar))
             .help("显示 / 隐藏左侧目录树")
 
             Button(action: {
@@ -32,19 +32,19 @@ extension ContentView {
             }) {
                 Image(systemName: "rectangle.bottomthird.inset.filled")
             }
-            .buttonStyle(PillButtonStyle(active: state.showFilmstrip, horizontal: 8))
+            .buttonStyle(FrameButtonStyle(kind: .icon, active: state.showFilmstrip))
             .help("显示 / 隐藏底部照片栏（胶片条）")
 
             Button(action: chooseSourceFolder) {
                 Label("文件夹", systemImage: "folder")
             }
-            .buttonStyle(PillButtonStyle())
+            .buttonStyle(FrameButtonStyle())
             .help("选择照片文件夹（⌘O）")
 
             Button(action: state.openParentFolder) {
                 Image(systemName: "arrow.up")
             }
-            .buttonStyle(PillButtonStyle(horizontal: 8))
+            .buttonStyle(FrameButtonStyle(kind: .icon))
             .disabled(state.parentFolderURL == nil)
             .opacity(state.parentFolderURL == nil ? 0.35 : 1.0)
             .help("打开上级文件夹")
@@ -52,7 +52,7 @@ extension ContentView {
             Button { showFileManager = true } label: {
                 Label("文件管理", systemImage: "folder.badge.gearshape")
             }
-            .buttonStyle(PillButtonStyle())
+            .buttonStyle(FrameButtonStyle())
             .help("应用内文件管理：新建文件夹、重命名、复制、移动、移入废纸篓")
 
             folderMenu(compact: compact)
@@ -64,7 +64,7 @@ extension ContentView {
                          : "对比"),
                       systemImage: state.compareEnabled ? "xmark" : "rectangle.split.2x2")
             }
-            .buttonStyle(PillButtonStyle(active: state.compareEnabled))
+            .buttonStyle(FrameButtonStyle(kind: state.compareEnabled ? .primary : .secondary, active: state.compareEnabled))
             .disabled(state.files.count < 2)
             .opacity(state.files.count < 2 ? 0.35 : 1.0)
             .help("连拍对比：胶片条 ⇧ 连续选 / ⌘ 单选多张 / ⌘A 全选；对比最多显示 \(AppState.maxCompareCount) 张（安全上限），复制/移动仍作用于全部已选；未多选则从当前起取 4 张")
@@ -75,8 +75,8 @@ extension ContentView {
                 Spacer(minLength: 8)
                 if let url = state.currentURL {
                     Text(url.lastPathComponent)
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.92))
+                        .font(AppTheme.Fonts.primary)
+                        .foregroundStyle(AppTheme.Colors.textPrimary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -140,7 +140,8 @@ extension ContentView {
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.white.opacity(0.35))
             }
-            .frame(maxWidth: compact ? 88 : 150, alignment: .leading)
+            .frame(maxWidth: compact ? 88 : 150, minHeight: 28, alignment: .leading)
+            .padding(.horizontal, 4)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -225,20 +226,6 @@ extension ContentView {
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
         state.transferPhotos(request.urls, to: folder, move: request.move)
-    }
-
-    private func confirmTrashBurstPeers(_ group: BurstGroup) {
-        guard let current = state.currentURL else { return }
-        let peers = group.urls.filter { $0.path != current.path }
-        guard !peers.isEmpty else { return }
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = "保留 \(current.lastPathComponent)，其余 \(peers.count) 张移入废纸篓？"
-        alert.informativeText = "将保留当前照片并标记为 Pick；同连拍组其余 \(peers.count) 张照片及同名 XMP 移入系统废纸篓（可恢复）。"
-        alert.addButton(withTitle: "移入废纸篓")
-        alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        Task { await state.trashOtherBurstPeers(current) }
     }
 
 }

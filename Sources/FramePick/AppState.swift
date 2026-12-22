@@ -44,6 +44,7 @@ final class AppState: ObservableObject {
     @Published var openSourcePickerRequest: Int = 0
     private var lastFilmstripIndex: Int?
     @Published var transferNotice: String?
+    @Published var transferNoticeIsError = false
     @Published var exposureEV: Double = 0
     @Published var contrastGrade: Int = 0
     /// 0 off, 1 high-contrast edges (green E), 2 fine details (red D), 3 both.
@@ -163,6 +164,8 @@ final class AppState: ObservableObject {
     private var pumpTask: Task<Void, Never>?
     private var fullPrefetchTask: Task<Void, Never>?
     private var focusPrefetchTask: Task<Void, Never>?
+    private var folderScanTask: Task<Void, Never>?
+    var quitFlushFailureMessage: String?
     private var lastFramePresentedAt: CFAbsoluteTime = 0
     var presentedFrameCount: Int = 0
     private var expandedFolderPaths: Set<String> = []
@@ -214,26 +217,61 @@ final class AppState: ObservableObject {
             .store(in: &cancellables)
     }
 
-    /// Called from AppDelegate right before quitting. Cancels pending work; the actual
-    /// process exit uses _exit() to avoid a libomp atexit teardown race with LibRaw.
+    /// Gate 2: AppDelegate uses the async variant and replies normally (no _exit).
+    /// Synchronous helper remains for compatibility/tests.
+    /// Synchronously cancel every owned task (kept for compatibility/tests).
+    @discardableResult
+    private func cancelAllOwnedTasks() -> [Task<Void, Never>] {
+        var tasks: [Task<Void, Never>] = []
+        func take(_ t: inout Task<Void, Never>?) -> Task<Void, Never>? { defer { t = nil }; return t }
+        if let t = take(&mainTask) { t.cancel(); tasks.append(t) }
+        tasks.append(contentsOf: prefetchTasks); prefetchTasks.forEach { $0.cancel() }; prefetchTasks.removeAll()
+        for t in [take(&filePrefetchTask), take(&settleTask), take(&exifTask), take(&rawFullTask),
+                  take(&fullPreviewTask), take(&pumpTask), take(&fullPrefetchTask),
+                  take(&focusPrefetchTask), take(&folderScanTask)].compactMap({ $0 }) {
+            t.cancel(); tasks.append(t)
+        }
+        return tasks
+    }
+
     func prepareToQuit() {
-        mainTask?.cancel()
-        prefetchTasks.forEach { $0.cancel() }
-        prefetchTasks.removeAll()
-        filePrefetchTask?.cancel()
-        filePrefetchTask = nil
-        settleTask?.cancel()
-        settleTask = nil
-        exifTask?.cancel()
-        exifTask = nil
-        rawFullTask?.cancel()
-        rawFullTask = nil
-        fullPreviewTask?.cancel()
-        fullPreviewTask = nil
-        pumpTask?.cancel()
-        pumpTask = nil
-        // Flush the coalescing XMP writer before the short _exit path in AppDelegate.
+        _ = cancelAllOwnedTasks()
         XMPWriteCoordinator.shared.flushSync()
+    }
+
+    /// Gate 2 normal quit: cancel and await every task, wait for the current transfer
+    /// item after cooperative cancellation, and flush XMP through the single actor.
+    func prepareToQuitAsync() async {
+        quitFlushFailureMessage = nil
+        let prep = Task { @MainActor [weak self] in
+            guard let self = self else { return }
+            let tasks = self.cancelAllOwnedTasks()
+            await withTaskGroup(of: Void.self) { group in
+                for t in tasks { group.addTask { _ = await t.value } }
+            }
+            await self.thumbnailService.cancelAllAndWait()
+            self.burstCoordinator.cancelScan()
+            self.xmpCoordinator.cancelPendingWork()
+            _ = await self.transferCoordinator.cancelAndWaitForTransferIfActive()
+            let result = await XMPWriteCoordinator.shared.flushAndReport(timeoutSeconds: 5.0)
+            if result.failed > 0 || result.timedOut {
+                self.quitFlushFailureMessage = "部分 XMP 评分尚未写入（失败 \(result.failed) 项\(result.timedOut ? "，等待超时" : "")）。照片原文件不受影响。"
+            }
+        }
+        let timedOut = await withTaskGroup(of: Bool.self) { group -> Bool in
+            group.addTask { await prep.value; return false }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+                return true
+            }
+            let first = await group.next() ?? true
+            group.cancelAll()
+            return first
+        }
+        if timedOut {
+            prep.cancel()
+            quitFlushFailureMessage = "退出准备超时（12 秒）：可能仍有网络卷扫描、ExifTool 或文件传输未结束。已完成的复制项目保留，可返回应用等待或重试。"
+        }
     }
 
     // MARK: - Launch / folder selection
@@ -241,6 +279,15 @@ final class AppState: ObservableObject {
     func bootstrap() {
         guard !didBootstrap else { return }
         didBootstrap = true
+        if let notice = AppConfigStore.shared.takePendingConfigNotice() {
+            setTransferNotice(notice)
+        }
+        if let journal = FileOps.loadUnfinishedTransferJournal() {
+            FileOps.cleanupStaleParts(for: journal)
+            let names = journal.entries.prefix(3).map { URL(fileURLWithPath: $0.placed).lastPathComponent }.joined(separator: "、")
+            setTransferNotice("检测到上次未完成文件传输记录（\(journal.entries.count) 项：\(names)…）；已清理 .part 临时文件，已复制项目保留，请检查目标目录并决定保留或撤销。")
+            FileOps.clearTransferJournal()
+        }
         let env = ProcessInfo.processInfo.environment
         if AppConfigStore.shared.config.autoCheckUpdates {
             Task { [weak self] in
@@ -248,7 +295,8 @@ final class AppState: ObservableObject {
                 self?.checkForUpdates(silent: true)
             }
         }
-        if let configPath = env["YUZE_AUTOTEST_IMPORT_CONFIG"], !configPath.isEmpty {
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
+        if let configPath = TestHooks.env(.autotestImportConfig), !configPath.isEmpty {
             let err = self.importConfig(from: URL(fileURLWithPath: configPath))
             let cfg = AppConfigStore.shared.config
             let root = CacheLocation.shared.currentRoot?.path ?? "nil"
@@ -259,8 +307,8 @@ final class AppState: ObservableObject {
             CacheLocation.shared.configure(config: AppConfigStore.shared.config, projectFolder: nil)
             _exit(0)
         }
-        if env["YUZE_AUTOTEST_SCAN_BENCH"] == "1" {
-            let path = env["YUZE_FOLDER"] ?? ""
+        if TestHooks.env(.autotestScanBench) == "1" {
+            let path = TestHooks.env(.folder) ?? ""
             let url = URL(fileURLWithPath: path, isDirectory: true)
             let t0 = CFAbsoluteTimeGetCurrent()
             let scan = FolderScanner.scan(url)
@@ -268,7 +316,7 @@ final class AppState: ObservableObject {
             FileHandle.standardError.write(String(format: "SELFTEST scanbench files=%d folders=%d ms=%.1f\n", scan.files.count, scan.folders.count, ms).data(using: .utf8)!)
             _exit(0)
         }
-        if env["YUZE_AUTOTEST_PICKER_REQUEST"] == "1" {
+        if TestHooks.env(.autotestPickerRequest) == "1" {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 guard let self = self else { return }
@@ -280,13 +328,16 @@ final class AppState: ObservableObject {
                 )
             }
         }
-        if let rawEnv = env["YUZE_RAW"] {
+#endif
+        if let rawEnv = TestHooks.env(.raw) {
             rawMode = rawEnv == "1"
-        } else if env["YUZE_AUTOTEST"] != nil {
+        }
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
+        if TestHooks.env(.raw) == nil, TestHooks.env(.autotest) != nil {
             // Automated timing runs measure the preview/prefetch path unless RAW is explicit.
             rawMode = false
         }
-        if env["YUZE_AUTO_CLOSE"] == "1" {
+        if TestHooks.env(.autoClose) == "1" {
             // Debug hook: verify that closing the last window terminates the app.
             Task {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
@@ -298,24 +349,25 @@ final class AppState: ObservableObject {
                 }
             }
         }
-        if let evText = env["YUZE_START_EV"], let ev = Double(evText) {
+#endif
+        if let evText = TestHooks.env(.startEv), let ev = Double(evText) {
             exposureEV = min(3.0, max(-3.0, ev))
         }
-        if let c = env["YUZE_START_CONTRAST"], let v = Int(c) {
+        if let c = TestHooks.env(.startContrast), let v = Int(c) {
             contrastGrade = max(-5, min(5, v))
         }
-        if let f = env["YUZE_FOCUS"], let v = Int(f) {
+        if let f = TestHooks.env(.focus), let v = Int(f) {
             focusPeakingMode = max(0, min(3, v))
         }
-        if let clip = env["YUZE_CLIP"] {
+        if let clip = TestHooks.env(.clip) {
             if clip == "high" || clip == "both" { highlightClipping = true }
             if clip == "low" || clip == "both" { shadowClipping = true }
         }
-        if env["YUZE_START_COMPARE"] == "1" || env["YUZE_START_COMPARE_INDICES"] != nil {
+        if TestHooks.env(.startCompare) == "1" || TestHooks.env(.startCompareIndices) != nil {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 2_200_000_000)
                 guard let self = self, self.files.count > 1 else { return }
-                if let text = ProcessInfo.processInfo.environment["YUZE_START_COMPARE_INDICES"] {
+                if let text = TestHooks.env(.startCompareIndices) {
                     let idxs = text.split(separator: ",").compactMap { Int($0) }.filter { self.files.indices.contains($0) }
                     let urls = idxs.map { self.files[$0] }
                     if urls.count >= 2 {
@@ -330,7 +382,7 @@ final class AppState: ObservableObject {
                 self.compareEnabled = true
             }
         }
-        if let resize = env["YUZE_RESIZE_WINDOW"] {
+        if let resize = TestHooks.env(.resizeWindow) {
             let parts = resize.split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 {
                 Task { [weak self] in
@@ -346,16 +398,20 @@ final class AppState: ObservableObject {
                 }
             }
         }
-        if env["YUZE_EMPTY"] == "1" { return }
-        if let folder = env["YUZE_FOLDER"], !folder.isEmpty {
+        if TestHooks.env(.empty) == "1" { return }
+        if let folder = TestHooks.env(.folder), !folder.isEmpty {
             open(URL(fileURLWithPath: folder))
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
             maybeRunSelfTest()
+#endif
             return
         }
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         if let first = args.first, !first.isEmpty {
             open(URL(fileURLWithPath: first))
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
             maybeRunSelfTest()
+#endif
             return
         }
         // Launched from Finder / Dock with no arguments: return to the last folder.
@@ -439,6 +495,9 @@ final class AppState: ObservableObject {
         exifTask?.cancel()
         exifTask = nil
         fastPreviewActive = false
+        fullPrefetchTask?.cancel(); fullPrefetchTask = nil
+        focusPrefetchTask?.cancel(); focusPrefetchTask = nil
+        folderScanTask?.cancel(); folderScanTask = nil
         rawFullTask?.cancel()
         rawFullTask = nil
         fullPreviewTask?.cancel()
@@ -474,10 +533,7 @@ final class AppState: ObservableObject {
         imagePixelSize = .zero
         exif = nil
         focusPoint = nil
-        ratings = [:]
-        flags = [:]
-        colors = [:]
-        knownSidecars = []
+        marksStore.reset()
         isRawApplied = false
         resetToken += 1
         isLoading = true
@@ -487,11 +543,12 @@ final class AppState: ObservableObject {
         recordRecentFolder(url)
         prepareFolderTree(for: url, gen: gen)
 
-        Task { [weak self] in
-            let scan = await Task.detached(priority: .userInitiated) {
+        folderScanTask = Task { [weak self] in
+            let scanTask = Task.detached(priority: .userInitiated) {
                 AppState.scanFolder(url)
-            }.value
-            guard let self = self, gen == self.folderGeneration else { return }
+            }
+            let scan = await withTaskCancellationHandler(operation: { await scanTask.value }, onCancel: { scanTask.cancel() })
+            guard !Task.isCancelled, let self = self, gen == self.folderGeneration else { return }
             self.allFiles = scan.files
             self.files = self.filterURLs(scan.files)
             self.subfolders = scan.folders
@@ -531,37 +588,6 @@ final class AppState: ObservableObject {
     }
 
     // MARK: - Ratings (Adobe-compatible XMP sidecars)
-
-    // MARK: - Lightweight burst grouping (modification-time proximity)
-
-    func burstGroup(for url: URL? = nil) -> BurstGroup? {
-        guard let target = url ?? currentURL else { return nil }
-        return BurstGrouper.group(containing: target, in: files)
-    }
-
-    /// Keep the chosen photo as Pick and mark the rest of its burst group Reject.
-    /// XMP sidecars are updated per photo; the current filter is applied afterwards.
-    func keepOnlyInBurst(_ url: URL? = nil) {
-        guard let target = url ?? currentURL,
-              let group = BurstGrouper.group(containing: target, in: files), group.count >= 2 else { return }
-        for peer in group.urls {
-            if peer.path == target.path { setFlag(.pick, for: peer) }
-            else { setFlag(.reject, for: peer) }
-        }
-        setTransferNotice("连拍组 \(group.count) 张：保留 \(target.lastPathComponent)，其余 \(group.count - 1) 张标为拒绝")
-    }
-
-    /// Keep the chosen photo and move the other burst peers to the Trash (confirmed by UI).
-    /// Protected: never trashes the chosen photo; returns (removed, failed).
-    @discardableResult
-    func trashOtherBurstPeers(_ url: URL? = nil) async -> (removed: [URL], failed: Int) {
-        guard let target = url ?? currentURL,
-              let group = BurstGrouper.group(containing: target, in: files) else { return ([], 0) }
-        let peers = group.urls.filter { $0.path != target.path }
-        guard !peers.isEmpty else { return ([], 0) }
-        setFlag(.pick, for: target)
-        return await trashManagedItems(peers)
-    }
 
     // MARK: - Burst comparison
 
@@ -876,11 +902,20 @@ final class AppState: ObservableObject {
 
     func setTransferNotice(_ text: String) {
         transferNotice = text
+        let isError = text.contains("失败") || text.contains("错误") || text.contains("无法") || text.contains("取消")
+        transferNoticeIsError = isError
+        let duration: UInt64 = isError ? 6_000_000_000 : 3_200_000_000
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_200_000_000)
+            try? await Task.sleep(nanoseconds: duration)
             guard let self = self, self.transferNotice == text else { return }
             self.transferNotice = nil
+            self.transferNoticeIsError = false
         }
+    }
+
+    func dismissTransferNotice() {
+        transferNotice = nil
+        transferNoticeIsError = false
     }
 
     // MARK: - Rendering adjustments (RAW GPU preview only; never writes the photo)
@@ -1522,7 +1557,7 @@ final class AppState: ObservableObject {
     }
 
     private func applyDebugZoomIfNeeded() {
-        if !didApplyDebugZoom, ProcessInfo.processInfo.environment["YUZE_ZOOM_START"] == "actual" {
+        if !didApplyDebugZoom, TestHooks.env(.zoomStart) == "actual" {
             didApplyDebugZoom = true
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 150_000_000)
@@ -1634,7 +1669,7 @@ final class AppState: ObservableObject {
         }
 
         let defaultLanes = 3
-        let laneCount = max(1, min(4, Int(ProcessInfo.processInfo.environment["YUZE_LANES"] ?? "") ?? defaultLanes))
+        let laneCount = max(1, min(4, Int(TestHooks.env(.lanes) ?? "") ?? defaultLanes))
         for lane in 0..<laneCount {
             let laneTargets = targets.enumerated().compactMap { offset, element in
                 offset % laneCount == lane ? element : nil
@@ -1858,6 +1893,17 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Gate4D: for a nonstandard RAW with neither GPU nor Apple RAW, CPU LibRaw is a
+    /// real fallback but must not be advertised as the normal "RAW 色彩" success path.
+    private func cpuFallbackLabel(_ url: URL) -> String {
+        if let info = DecodeService.rawInspection(url),
+           CameraExposureProfile.isGPUBlocked(make: info.make, model: info.model),
+           !AppleRawRenderer.shared.supports(url) {
+            return "CPU 回退 · 非标准 RAW"
+        }
+        return "RAW 色彩"
+    }
+
     private func applyRawHalf(_ rawHalf: CGImage, url: URL) {
         let fullW = rawHalf.width * 2
         let fullH = rawHalf.height * 2
@@ -1873,7 +1919,7 @@ final class AppState: ObservableObject {
         rawFullURL = nil
         fastPreviewActive = false
         lastFramePresentedAt = CFAbsoluteTimeGetCurrent()
-        statusText = "\(fullW) × \(fullH) · RAW 色彩"
+        statusText = "\(fullW) × \(fullH) · \(cpuFallbackLabel(url))"
         if !viewer.isFit { ensureFullRawForCurrent() }
         startPrefetch()
     }
@@ -1954,7 +2000,7 @@ final class AppState: ObservableObject {
 
     private var timingLoggingEnabled: Bool {
         let env = ProcessInfo.processInfo.environment
-        return env["YUZE_GPU_TIMING"] == "1" || env["FRAMEPICK_TIMING"] == "1"
+        return TestHooks.env(.gpuTiming) == "1" || env["FRAMEPICK_TIMING"] == "1"
     }
 
     private func timingLog(_ message: String) {
@@ -1977,7 +2023,7 @@ final class AppState: ObservableObject {
         rawFullTask?.cancel()
         rawFullTask = nil
         lastFramePresentedAt = CFAbsoluteTimeGetCurrent()
-        statusText = "\(raw.width) × \(raw.height) · RAW 色彩"
+        statusText = "\(raw.width) × \(raw.height) · \(cpuFallbackLabel(url))"
         startPrefetch()
     }
 
@@ -2089,9 +2135,9 @@ final class AppState: ObservableObject {
     // MARK: - Development self-test
 
     func trace(_ message: String) {
-        guard ProcessInfo.processInfo.environment["YUZE_TRACE"] == "1" else { return }
+        guard TestHooks.env(.trace) == "1" else { return }
         let t = CFAbsoluteTimeGetCurrent().truncatingRemainder(dividingBy: 1000) * 1000
-        let line = String(format: "TRACE %.1f %@\n", t, message)
+        let line = String(format: "TRACE %.1f %@\n", t, TestHooks.sanitizeTrace(message))
         FileHandle.standardError.write(line.data(using: .utf8)!)
     }
 

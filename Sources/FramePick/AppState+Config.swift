@@ -29,7 +29,8 @@ extension AppState {
             applyInterfaceSettingsFromConfig()
             burstCoordinator.clear()
             objectWillChange.send()
-            setTransferNotice("已导入配置：默认筛选 \(cfg.defaultSelectionFilter.rating)★ / \(cfg.defaultSelectionFilter.flag.title) / 缓存 \(cfg.cacheMode.title) / ExifTool \(cfg.exifToolStrategy.title)")
+            let notice = AppConfigStore.shared.takePendingConfigNotice()
+            setTransferNotice(notice ?? "已导入配置：默认筛选 \(cfg.defaultSelectionFilter.rating)★ / \(cfg.defaultSelectionFilter.flag.title) / 缓存 \(cfg.cacheMode.title) / ExifTool \(cfg.exifToolStrategy.title)")
             return nil
         } catch {
             let message = "导入配置失败：\(error.localizedDescription)"

@@ -83,12 +83,8 @@ struct HistogramCard: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.black.opacity(0.46))
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(Color.white.opacity(0.07), lineWidth: 1)
             Canvas { ctx, size in
-                let inset: CGFloat = 7
+                let inset: CGFloat = 10
                 let plot = CGRect(x: inset, y: inset, width: max(1, size.width - inset * 2),
                                   height: max(1, size.height - inset * 2))
                 let buckets = 64
@@ -124,15 +120,15 @@ struct HistogramCard: View {
                 draw(bs, Color(red: 0.25, green: 0.50, blue: 1.0))
             }
             Text("RGB")
-                .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.38))
-                .padding(.leading, 7)
-                .padding(.top, 5)
+                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .foregroundStyle(AppTheme.Colors.textSecondary.opacity(0.78))
+                .padding(.leading, 2)
+                .padding(.top, 0)
             Text(source)
-                .font(.system(size: 7.5, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.52))
-                .padding(.trailing, 6)
-                .padding(.top, 4)
+                .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                .foregroundStyle(AppTheme.Colors.textSecondary)
+                .padding(.trailing, 2)
+                .padding(.top, 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             HStack(spacing: 4) {
                 if !data.highClippedChannels.isEmpty {
@@ -144,11 +140,16 @@ struct HistogramCard: View {
                         .foregroundStyle(Color(red: 0.48, green: 0.72, blue: 1.0))
                 }
             }
-            .font(.system(size: 7.3, weight: .semibold, design: .monospaced))
-            .padding(.leading, 6)
-            .padding(.bottom, 2)
+            .font(.system(size: 9, weight: .semibold, design: .monospaced))
+            .padding(.leading, 2)
+            .padding(.bottom, 1)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help([data.highClippedChannels.isEmpty ? nil : "高光剪切 " + data.highClippedChannels.joined(separator: "/"),
+                   data.lowClippedChannels.isEmpty ? nil : "暗部剪切 " + data.lowClippedChannels.joined(separator: "/")].compactMap { $0 }.joined(separator: " · "))
         }
+        .overlayCard()
     }
 }
 
@@ -175,9 +176,8 @@ struct ColorPolicyView: View {
             Text("非 Bayer（Apple RAW）的 EV/对比/USM 是 Core Image 近似；Bayer GPU 路径才是自研 FRV 风格管线。")
                 .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.5))
         }
-        .padding(14)
         .frame(width: 380, alignment: .leading)
-        .background(Color(red: 0.07, green: 0.08, blue: 0.10))
+        .overlayCard(padding: 12)
         .preferredColorScheme(.dark)
     }
 }

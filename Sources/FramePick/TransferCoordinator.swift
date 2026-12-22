@@ -28,6 +28,15 @@ final class TransferCoordinator: ObservableObject {
         activeTransferTask?.cancel()
     }
 
+    /// Quit path: cooperatively cancel; wait for the current item to reach its safe
+    /// boundary and for the completion task to publish its outcome.
+    func cancelAndWaitForTransferIfActive() async -> Bool {
+        guard let task = activeTransferTask else { return false }
+        task.cancel()
+        _ = await task.value
+        return true
+    }
+
     /// Batch copy/move with progress + cooperative cancellation. Orchestration lives
     /// here; AppState.applyTransferCompletion only updates its view/list state.
     func transferPhotos(_ urls: [URL], to folder: URL, move: Bool) {
@@ -42,12 +51,12 @@ final class TransferCoordinator: ObservableObject {
         let title = "\(verb) \(urls.count) 项 → \(folder.lastPathComponent)"
         transferProgress = TransferProgress(done: 0, total: urls.count, title: title)
         let task = Task.detached(priority: .userInitiated) { () -> TransferOutcome in
-            FileOps.performTransfer(urls, to: folder, move: move) { done, total in
+            FileOps.performTransfer(urls, to: folder, move: move, progress: { done, total in
                 Task { @MainActor [weak self] in
                     guard let self = self, self.transferProgress != nil else { return }
                     self.transferProgress = TransferProgress(done: done, total: total, title: title)
                 }
-            }
+            }, journalURL: FileOps.transferJournalURL)
         }
         activeTransferTask = task
         Task { [weak self, weak host] in
@@ -72,6 +81,9 @@ final class TransferCoordinator: ObservableObject {
             }
             if result.cancelled { notice = "已取消：\(verb)完成 \(movedSrc.count) 项 → \(folder.lastPathComponent)" }
             if result.failed > 0 { notice += "，\(result.failed) 项失败" }
+            if !result.failureDetails.isEmpty {
+                notice += "：" + result.failureDetails.prefix(2).joined(separator: "；")
+            }
             if movedSrc.isEmpty && result.failed > 0 && !result.cancelled { notice = "\(verb)失败：\(result.failed) 项" }
             host.setTransferNotice(notice)
             host.fileOperationSerial += 1

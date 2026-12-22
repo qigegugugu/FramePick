@@ -1,0 +1,2 @@
+# Gate 5A: Release YUZE_* allowlist is intentionally EMPTY (zero test hooks / zero path leakage).
+# InternalTest/DEBUG gated hooks live in sources under #if DEBUG || FRAMEPICK_INTERNAL_TESTING.

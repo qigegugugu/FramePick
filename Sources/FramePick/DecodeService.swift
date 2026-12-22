@@ -39,26 +39,89 @@ struct FastFitPreview {
     let pixelSize: CGSize
 }
 
+struct ExtractedPreview {
+    let data: Data
+    let pixelSize: CGSize
+    let flip: Int
+}
+
+struct RawInspection {
+    let ok: Bool
+    let supportsGPU: Bool
+    let flip: Int
+    let width: Int
+    let height: Int
+    let hasPreview: Bool
+    let previewWidth: Int
+    let previewHeight: Int
+    let previewFormat: Int
+    let previewBytes: Int
+    let make: String
+    let model: String
+    let errorCode: Int
+    let error: String
+}
+
 /// Decodes Sony ARW embedded JPEG previews via LibRaw and ordinary JPEGs via ImageIO.
 /// Owns a strict-LRU cache sized from physical memory and de-duplicates in-flight work.
 actor DecodeService {
-    private static let rawFlipLock = NSLock()
-    private static var rawFlipCache: [String: Int] = [:]
+    private static let inspectionLock = NSLock()
+    private static var inspectionCache: [String: RawInspection] = [:]
     private static let rawOrientationContext = CIContext(options: [.cacheIntermediates: false])
 
-    /// Camera orientation from LibRaw's `sizes.flip` (0 none, 3 180°, 5 90° CCW,
-    /// 6 90° CW). Cached per path because thumbnails/previews query it per file.
-    nonisolated static func rawFlip(for url: URL) -> Int {
-        let key = url.path
-        rawFlipLock.lock()
-        if let hit = rawFlipCache[key] { rawFlipLock.unlock(); return hit }
-        rawFlipLock.unlock()
-        let flip = url.withUnsafeFileSystemRepresentation { p -> Int in
-            guard let p = p else { return 0 }
-            return Int(cb_raw_flip(p))
+    private nonisolated static func fileCacheKey(_ url: URL) -> String {
+        let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        let mtime = v?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let size = v?.fileSize ?? 0
+        return "\(url.path)|\(Int64(mtime * 1000))|\(size)"
+    }
+
+    private nonisolated static func rawInspectionUncached(_ url: URL) -> RawInspection? {
+        var info = CBRawInspectInfo()
+        url.withUnsafeFileSystemRepresentation { p in
+            if let p = p { info = cb_inspect_raw(p) }
         }
-        rawFlipLock.lock(); rawFlipCache[key] = flip; rawFlipLock.unlock()
-        return flip
+        return RawInspection(ok: info.ok != 0, supportsGPU: info.supportsGPU != 0,
+                             flip: Int(info.flip), width: Int(info.width), height: Int(info.height),
+                             hasPreview: info.hasPreview != 0, previewWidth: Int(info.previewWidth),
+                             previewHeight: Int(info.previewHeight), previewFormat: Int(info.previewFormat),
+                             previewBytes: Int(info.previewBytes),
+                             make: { var copy = info.make; return withUnsafePointer(to: &copy) { $0.withMemoryRebound(to: CChar.self, capacity: 64) { String(cString: $0) } } }(),
+                             model: { var copy = info.model; return withUnsafePointer(to: &copy) { $0.withMemoryRebound(to: CChar.self, capacity: 64) { String(cString: $0) } } }(),
+                             errorCode: Int(info.errorCode),
+                             error: { () -> String in
+                                 var copy = info.error
+                                 return withUnsafePointer(to: &copy) { $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) } }
+                             }())
+    }
+
+    /// Lightweight cached inspection for GPU support/flip. The C LibRaw call is
+    /// executed on a worker when called from MainActor; it does NOT unpack the
+    /// thumbnail (preview extraction is on-demand via extractPreview).
+    static func rawInspection(_ url: URL) -> RawInspection? {
+        let key = fileCacheKey(url)
+        inspectionLock.lock()
+        if let hit = inspectionCache[key] { inspectionLock.unlock(); return hit }
+        inspectionLock.unlock()
+        func compute() -> RawInspection? {
+            guard let value = rawInspectionUncached(url) else { return nil }
+            inspectionLock.lock(); inspectionCache[key] = value; inspectionLock.unlock()
+            return value
+        }
+        if Thread.isMainThread {
+            let sem = DispatchSemaphore(value: 0)
+            var result: RawInspection?
+            Task.detached(priority: .userInitiated) { result = compute(); sem.signal() }
+            sem.wait()
+            return result
+        }
+        return compute()
+    }
+
+    /// Camera orientation from LibRaw's `sizes.flip` (0 none, 3 180°, 5 90° CCW,
+    /// 6 90° CW). This metadata helper does not run its own LibRaw open anymore.
+    nonisolated static func rawFlip(for url: URL) -> Int {
+        rawInspection(url)?.flip ?? 0
     }
 
     /// Rotate embedded previews/thumbnails to match camera orientation. LibRaw's
@@ -127,7 +190,7 @@ actor DecodeService {
         fitPreviewBudgetBytes = min(max(physical / 16, 512 * 1024 * 1024), 1536 * 1024 * 1024)
         zoomPreviewBudgetBytes = min(max(physical / 16, 512 * 1024 * 1024), 1536 * 1024 * 1024)
         gpuRawBudgetBytes = min(max(physical / 8, 1024 * 1024 * 1024), 2048 * 1024 * 1024)
-        let envWorkers = ProcessInfo.processInfo.environment["YUZE_GPU_WORKERS"].flatMap { Int($0) } ?? 3
+        let envWorkers = TestHooks.env(.gpuWorkers).flatMap { Int($0) } ?? 3
         gpuTexConcurrency = max(1, min(6, envWorkers))
     }
 
@@ -240,6 +303,7 @@ actor DecodeService {
         let key = "\(maxPixel.map(String.init) ?? "full")|\(url.path)"
         if let hit = cachedGpuRaw(key) { return hit }
         if let existing = gpuRawInFlight[key] { return await existing.value }
+        guard GPURawRenderer.shared.supports(url) else { return nil }
         let task = Task.detached(priority: priority) { () -> FastFitPreview? in
             guard let out = GPURawRenderer.shared.render(url, maxPixel: maxPixel) else { return nil }
             return FastFitPreview(image: out.image, pixelSize: out.pixelSize)
@@ -262,7 +326,7 @@ actor DecodeService {
         // ~2012×1344 Retina pixels, so 2048 is sharp enough while cutting GPU readback
         // from 50MB to 11MB; measured internal-SSD GPU RAW culling: 28.9 fps at 2048
         // vs 19.9 fps at 4320. Full-resolution RAW is still used for 100%.
-        let override = ProcessInfo.processInfo.environment["YUZE_GPU_FIT_PIXEL"].flatMap { Int($0) }
+        let override = TestHooks.env(.gpuFitPixel).flatMap { Int($0) }
         return await gpuRaw(for: url, maxPixel: override ?? 2048, priority: priority)
     }
 
@@ -306,7 +370,7 @@ actor DecodeService {
         // rounding difference never changes this key, so cache hits are unaffected.
         let key = "\(maxPixel.map(String.init) ?? "full")|\(Int((exposureEV * 100).rounded()))|\(usmEnabled ? 1 : 0)|\(contrastGrade)|\(url.path)"
         if let hit = cachedGpuTex(key) {
-            let timingOn = ProcessInfo.processInfo.environment["YUZE_GPU_TIMING"] == "1"
+            let timingOn = TestHooks.env(.gpuTiming) == "1"
                 || ProcessInfo.processInfo.environment["FRAMEPICK_TIMING"] == "1"
             if timingOn {
                 FileHandle.standardError.write("TIMING gpuCacheHit \(url.lastPathComponent) maxPixel=\(maxPixel.map(String.init) ?? "full")\n".data(using: .utf8)!)
@@ -382,7 +446,7 @@ actor DecodeService {
     /// final Apple texture is already cached, settle almost immediately instead of
     /// waiting the normal 260ms dwell. Returns false for uncached/other parameter keys.
     func hasCachedFitTexture(for url: URL, exposureEV: Float, usmEnabled: Bool, contrastGrade: Int) -> Bool {
-        let override = ProcessInfo.processInfo.environment["YUZE_GPU_FIT_PIXEL"].flatMap { Int($0) }
+        let override = TestHooks.env(.gpuFitPixel).flatMap { Int($0) }
         let mp = override ?? 2048
         let key = "\(mp)|\(Int((exposureEV * 100).rounded()))|\(usmEnabled ? 1 : 0)|\(contrastGrade)|\(url.path)"
         return gpuTexCache[key] != nil
@@ -391,7 +455,7 @@ actor DecodeService {
     func gpuTextureFit(for url: URL, priority: TaskPriority = .utility,
                        exposureEV: Float = 0, usmEnabled: Bool = true, contrastGrade: Int = 0,
                        epoch: Int? = nil) async -> GPURawTexture? {
-        let override = ProcessInfo.processInfo.environment["YUZE_GPU_FIT_PIXEL"].flatMap { Int($0) }
+        let override = TestHooks.env(.gpuFitPixel).flatMap { Int($0) }
         return await gpuRawTexture(for: url, maxPixel: override ?? 2048, priority: priority,
                                    exposureEV: exposureEV, usmEnabled: usmEnabled, contrastGrade: contrastGrade, epoch: epoch)
     }
@@ -500,10 +564,9 @@ actor DecodeService {
 
     nonisolated static func decodeFastFit(_ url: URL, maxPixel: Int) -> FastFitPreview? {
         guard RAWFormats.isRAW(url) else { return nil }
-        var tinyFallback: FastFitPreview?
         if let preview = extractPreview(url),
            let image = decodeImageDownscaled(preview.data, maxPixel: maxPixel) {
-            let flip = rawFlip(for: url)
+            let flip = preview.flip
             let rotated = rotateCGImage(image, flip: flip) ?? image
             let swapped = flip == 5 || flip == 6
             let size = swapped ? CGSize(width: preview.pixelSize.height, height: preview.pixelSize.width) : preview.pixelSize
@@ -520,7 +583,7 @@ actor DecodeService {
         }
         // Non-JPEG thumbnail / non-Sony RAW: let macOS ImageIO's RAW engine produce a
         // fit-sized rendering (LibRaw CPU RAW still handles zoom fallback).
-        return decodeImageFileFitPreview(url, maxPixel: maxPixel) ?? tinyFallback
+        return decodeImageFileFitPreview(url, maxPixel: maxPixel)
     }
 
     /// Fast container pixel dimensions (no image decode), used to give a tiny embedded
@@ -600,9 +663,9 @@ actor DecodeService {
     }
 
     nonisolated static func trace(_ message: String) {
-        guard ProcessInfo.processInfo.environment["YUZE_TRACE"] == "1" else { return }
+        guard TestHooks.env(.trace) == "1" else { return }
         let t = CFAbsoluteTimeGetCurrent().truncatingRemainder(dividingBy: 1000) * 1000
-        let line = String(format: "TRACE %.1f ds %@\n", t, message)
+        let line = String(format: "TRACE %.1f ds %@\n", t, TestHooks.sanitizeTrace(message))
         FileHandle.standardError.write(line.data(using: .utf8)!)
     }
     private func trace(_ message: String) { Self.trace(message) }
@@ -611,15 +674,15 @@ actor DecodeService {
 
     nonisolated static func makeBundle(_ url: URL) async -> PreviewBundle? {
         if RAWFormats.isRAW(url) {
-            guard let data = extractPreviewData(url) else { return nil }
+            guard let preview = extractPreview(url) else { return nil }
+            let data = preview.data
             async let fullTask = Task.detached { decodeImageData(data) }.value
             async let fitTask = Task.detached { decodeImageDownscaled(data, maxPixel: 3072) }.value
             let full = await fullTask
             let fit = await fitTask
             guard let full = full else { return nil }
-            let flip = rawFlip(for: url)
-            let rotatedFull = rotateCGImage(full, flip: flip) ?? full
-            let rotatedFit = rotateCGImage(fit ?? full, flip: flip) ?? rotatedFull
+            let rotatedFull = rotateCGImage(full, flip: preview.flip) ?? full
+            let rotatedFit = rotateCGImage(fit ?? full, flip: preview.flip) ?? rotatedFull
             return PreviewBundle(full: rotatedFull, fit: rotatedFit)
         }
         async let fullTask = Task.detached { decodeImageFile(url) }.value
@@ -642,14 +705,15 @@ actor DecodeService {
     // fit/full decode of the same file do not pay the extraction cost twice (Canon CR3
     // preview extraction is notably slower than Fuji RAF).
     private static let previewCacheLock = NSLock()
-    private static var previewCache: [String: (data: Data, pixelSize: CGSize)] = [:]
+    private static var previewCache: [String: ExtractedPreview] = [:]
     private static var previewCacheOrder: [String] = []
 
-    nonisolated static func extractPreview(_ url: URL) -> (data: Data, pixelSize: CGSize)? {
+    nonisolated static func extractPreview(_ url: URL) -> ExtractedPreview? {
+        let cacheKey = fileCacheKey(url)
         previewCacheLock.lock()
-        if let hit = previewCache[url.path] {
-            previewCacheOrder.removeAll { $0 == url.path }
-            previewCacheOrder.append(url.path)
+        if let hit = previewCache[cacheKey] {
+            previewCacheOrder.removeAll { $0 == cacheKey }
+            previewCacheOrder.append(cacheKey)
             previewCacheLock.unlock()
             return hit
         }
@@ -664,11 +728,11 @@ actor DecodeService {
         guard let bytes = preview.data, preview.length > 0,
               preview.width > 0, preview.height > 0 else { return nil }
         let data = Data(bytes: bytes, count: preview.length)
-        let result = (data: data, pixelSize: CGSize(width: CGFloat(preview.width), height: CGFloat(preview.height)))
+        let result = ExtractedPreview(data: data, pixelSize: CGSize(width: CGFloat(preview.width), height: CGFloat(preview.height)), flip: Int(preview.flip))
         previewCacheLock.lock()
-        previewCache[url.path] = result
-        previewCacheOrder.removeAll { $0 == url.path }
-        previewCacheOrder.append(url.path)
+        previewCache[cacheKey] = result
+        previewCacheOrder.removeAll { $0 == cacheKey }
+        previewCacheOrder.append(cacheKey)
         while previewCacheOrder.count > 4 {
             let victim = previewCacheOrder.removeFirst()
             previewCache.removeValue(forKey: victim)

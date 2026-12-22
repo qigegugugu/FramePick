@@ -2,6 +2,8 @@ import Foundation
 import AppKit
 import Darwin
 
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
+
 // Selftest hooks (existing YUZE_AUTOTEST_* behavior preserved) extracted from
 // AppState.swift into an extension so the core state file shrinks and responsibilities
 // stay readable. No new hooks were added in v0.38.
@@ -341,6 +343,22 @@ extension AppState {
             if ProcessInfo.processInfo.environment["YUZE_AUTOTEST_FULLRAW"] == "1" {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard let target = self.currentURL else { _exit(1) }
+                // Gate4D: if neither GPU nor Apple RAW can provide a final texture, do not
+                // wait 10s for an Apple status or 30s for currentGPUImage. Probe zoom once
+                // (it returns nil immediately), report explicit degradation, then exit.
+                let gpuAvailable = GPURawRenderer.shared.supports(target)
+                let appleAvailable = AppleRawRenderer.shared.supports(target)
+                if !gpuAvailable && !appleAvailable {
+                    let tZoom = CFAbsoluteTimeGetCurrent()
+                    let zoomTex = await self.decode.gpuTextureZoom(for: target, priority: .userInitiated,
+                        exposureEV: Float(self.exposureEV), usmEnabled: self.usmEnabled,
+                        contrastGrade: self.contrastGrade, epoch: self.selectionEpoch)
+                    let zoomMs = Int((CFAbsoluteTimeGetCurrent() - tZoom) * 1000)
+                    FileHandle.standardError.write("SELFTEST zoomraw \(target.lastPathComponent) ok=\(zoomTex != nil) ms=\(zoomMs) dims=nil reason=no-gpu-apple-raw\n".data(using: .utf8)!)
+                    FileHandle.standardError.write("SELFTEST fullraw \(target.lastPathComponent) applied=false ms=0 dims=nil reason=no-gpu-apple-raw status=\(self.statusText)\n".data(using: .utf8)!)
+                    XMPWriteCoordinator.shared.flushSync()
+                    _exit(0)
+                }
                 // Wait for fit settle before zoom timing (DNG fit ~5s; 2s sleep alone made
                 // zoom compete with the still-running fit Apple render in v0.38).
                 let fitDeadline = CFAbsoluteTimeGetCurrent() + 10
@@ -434,3 +452,4 @@ extension AppState {
             _exit(0)
         }
     }}
+#endif

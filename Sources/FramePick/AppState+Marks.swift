@@ -22,6 +22,7 @@ extension AppState {
     func setColorLabel(_ value: ColorLabel?, for url: URL? = nil) {
         guard let target = url ?? currentURL else { return }
         if colors[target.path] == value { return }
+        marksStore.markColorTouched(target.path)
         if let value = value { colors[target.path] = value } else { colors.removeValue(forKey: target.path) }
         xmpCoordinator.persistMarks(for: target)
         xmpCoordinator.refreshVisibilityIfNeeded(for: target)

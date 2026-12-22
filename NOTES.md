@@ -1348,12 +1348,20 @@ XMP 星级/色标/拒绝+过滤；废纸篓删除+撤回；复制/移动留用�
 - 25 XCTest 通过，build_app 本地通过；仍未 commit/push/发版。
 
 
-### 版本号整合 v1.0.1（内部构建 64）
+### 版本号整合 v1.0.1（内部构建 65）
 - 对外清理：GitHub Releases 只保留最初公开版（重命名 v1.0.0，原 v0.40.0）与当前 v1.0.1；删除 v0.41/v0.42.0–v0.42.4 的 Release 与标签。以后仅在大版本功能/结构更新时上传 Release 并更新外部版本；小调整只在本地累计、递增内部 CFBundleVersion，不单独发版。
-- 当前 Info.plist：CFBundleShortVersionString 1.0.1，CFBundleVersion 64；底栏 v1.0.1 (64)。打包 dist/FramePick-1.0.1-arm64.dmg。
+- 当前 Info.plist：CFBundleShortVersionString 1.0.1，CFBundleVersion 65；底栏 v1.0.1 (64)。打包 dist/FramePick-1.0.1-arm64.dmg。
 
 
 ### 版本号修正：v2.0.0 → v1.0.1
 - 维护者确认允许 1.0.x 小版本：本次整合版外部版本定为 **v1.0.1**，内部构建 **64**；GitHub 原 v2.0.0 Release 重命名为 v1.0.1 并替换 DMG 资产，最初公开版仍为 v1.0.0。策略：有明确价值的批次可发 1.0.x；极小调整只累计内部构建号，不单独发版、不随意 bump 外部版本。
 
 - 版本发布规则补充：下次用户要求上传时，在当前外部版本基础上末位 +0.0.1（当前 v1.0.1 → 下次 v1.0.2）；内部 CFBundleVersion 继续递增；不上传时只在本地累计。
+
+- 更新提示（本地未发布）：autoCheckUpdates 默认 false→true（新安装/缺字段旧配置默认开启启动后约2.5s检查 GitHub Releases；有新版弹窗引导打开下载页，不自动替换）；已有配置显式保存的 false 仍尊重。v1.0.1 现有构建默认仍为关，需下次上传新版本或用户手动开启。
+
+
+### v1.0.1 重新上传（内部构建 65，外部版本保持 1.0.1）
+- 维护者明确要求本次不 bump 外部版本，仍为 v1.0.1；内部 CFBundleVersion 64→65。
+- 改动：`autoCheckUpdates` 默认 false→true（新安装/缺字段旧配置启动约2.5s检查 GitHub Releases；有新版弹窗打开下载页，不自动替换；用户显式关闭 false 仍尊重）；旧 JSON decodeIfPresent 默认 true；单测断言更新（默认/legacy true，显式 false roundtrip），25 通过。
+- 重新生成 dist/FramePick-1.0.1-arm64.dmg 并替换 GitHub v1.0.1 Release 资产；外部版本号不变。

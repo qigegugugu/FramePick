@@ -14,7 +14,7 @@ struct XMPSyncView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 18)).foregroundStyle(Color.accentColor)
+                Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 18)).foregroundStyle(AppTheme.Colors.textSecondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("XMP 同步助手").font(.system(size: 16, weight: .semibold))
                     Text(folder?.path ?? "未打开文件夹").font(.system(size: 11, design: .monospaced))
@@ -72,7 +72,7 @@ struct XMPSyncView: View {
         HStack(spacing: 5) {
             Text("\(n)").font(.system(size: 10, weight: .bold, design: .monospaced))
                 .frame(width: 18, height: 18)
-                .background(Circle().fill(active ? Color.accentColor.opacity(0.85) : Color.white.opacity(0.08)))
+                .background(Circle().fill(active ? AppTheme.Colors.textPrimary.opacity(0.85) : AppTheme.Colors.hairline.opacity(0.7)))
             Text(title).font(.system(size: 11, weight: active ? .semibold : .regular))
                 .foregroundStyle(.white.opacity(active ? 0.9 : 0.4))
         }
@@ -107,9 +107,7 @@ struct XMPSyncView: View {
             Text("未识别的 XMP 字段（如 crs:Exposure2012、CreatorTool、关键词）原样保留；首次写入新建同名 .xmp。")
                 .font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.45))
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.07)))
+        .overlayCard().frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var scanCard: some View {
@@ -122,9 +120,7 @@ struct XMPSyncView: View {
             Button("重新扫描") { Task { await rescan() } }
                 .disabled(xmp.scanning || xmp.busy)
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.07)))
+        .overlayCard()
     }
 
     private func infoPill(_ title: String, _ value: String, warn: Bool = false) -> some View {
@@ -161,9 +157,8 @@ struct XMPSyncView: View {
             }
             .frame(maxHeight: 150)
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color(red: 0.28, green: 0.18, blue: 0.05).opacity(0.55)))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color(red: 1.0, green: 0.68, blue: 0.30).opacity(0.32)))
+        .overlayCard().frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(AppTheme.Colors.warning.opacity(0.36), lineWidth: 1))
     }
 
     private var actionCard: some View {
@@ -190,16 +185,14 @@ struct XMPSyncView: View {
                     Button(pending == .readBack ? "确认从 XMP 读回" : "确认以应用为准写入") {
                         Task { await xmp.perform(pending) }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(FrameButtonStyle(kind: .primary, horizontal: 12))
                     .disabled(xmp.busy)
                 }
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 8).fill(Color(red: 0.28, green: 0.18, blue: 0.05).opacity(0.6)))
             }
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.04)))
-        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.07)))
+        .overlayCard().frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func actionTile(title: String, detail: String, icon: String, action: @escaping () -> Void) -> some View {

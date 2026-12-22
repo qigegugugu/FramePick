@@ -10,7 +10,9 @@ enum FolderScanner {
         ) else { return ([], []) }
         var files: [URL] = []
         var folders: [URL] = []
+        if Task.isCancelled { return ([], []) }
         for entry in entries {
+            if Task.isCancelled { return ([], []) }
             let name = entry.lastPathComponent
             if name.hasPrefix("._") { continue }
             let isDirectory = (try? entry.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false

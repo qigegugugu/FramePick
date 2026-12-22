@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <ctype.h>
 
 /* Homebrew's LibRaw is built with OpenMP and is NOT safe when several
    LibRaw instances decode simultaneously (crashes inside __kmpc_critical /
@@ -12,37 +13,59 @@
    ImageIO JPEG decodes and the UI remain parallel. */
 static pthread_mutex_t g_libraw_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+static int contains_ci(const char *text, const char *needle) {
+    if (text == NULL || needle == NULL) return 0;
+    size_t nl = strlen(needle);
+    if (nl == 0) return 1;
+    for (const char *p = text; *p; ++p) {
+        size_t i = 0;
+        while (i < nl && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == nl) return 1;
+    }
+    return 0;
+}
+
+int cb_exposure_profile_is_sony(const char *make, const char *model) {
+    return contains_ci(make, "sony") || contains_ci(model, "sony");
+}
+
 static CBRawPreview extract_preview_locked(const char *path) {
     CBRawPreview out;
     memset(&out, 0, sizeof(out));
 
     libraw_data_t *raw = libraw_init(0);
     if (raw == NULL) {
+        out.errorCode = 1;
         snprintf(out.error, sizeof(out.error), "libraw_init failed");
         return out;
     }
 
     int rc = libraw_open_file(raw, path);
     if (rc != LIBRAW_SUCCESS) {
+        out.errorCode = 2;
         snprintf(out.error, sizeof(out.error), "open: %s", libraw_strerror(rc));
         libraw_close(raw);
         return out;
     }
+    out.flip = raw->sizes.flip;
 
     rc = libraw_unpack_thumb(raw);
     if (rc != LIBRAW_SUCCESS) {
+        out.errorCode = 3;
         snprintf(out.error, sizeof(out.error), "unpack_thumb: %s", libraw_strerror(rc));
         libraw_close(raw);
         return out;
     }
 
     if (raw->thumbnail.tformat != LIBRAW_THUMBNAIL_JPEG) {
+        out.errorCode = 5;
         snprintf(out.error, sizeof(out.error), "embedded preview is not JPEG (format %d)",
                  (int)raw->thumbnail.tformat);
         libraw_close(raw);
         return out;
     }
     if (raw->thumbnail.thumb == NULL || raw->thumbnail.tlength == 0) {
+        out.errorCode = 7;
         snprintf(out.error, sizeof(out.error), "empty embedded preview");
         libraw_close(raw);
         return out;
@@ -50,6 +73,7 @@ static CBRawPreview extract_preview_locked(const char *path) {
 
     uint8_t *buf = (uint8_t *)malloc(raw->thumbnail.tlength);
     if (buf == NULL) {
+        out.errorCode = 6;
         snprintf(out.error, sizeof(out.error), "out of memory (%u bytes)", raw->thumbnail.tlength);
         libraw_close(raw);
         return out;
@@ -86,12 +110,14 @@ static CBRawImage decode_raw_locked(const char *path, int halfSize, int quality)
 
     libraw_data_t *raw = libraw_init(0);
     if (raw == NULL) {
+        out.errorCode = 1;
         snprintf(out.error, sizeof(out.error), "libraw_init failed");
         return out;
     }
 
     int rc = libraw_open_file(raw, path);
     if (rc != LIBRAW_SUCCESS) {
+        out.errorCode = 2;
         snprintf(out.error, sizeof(out.error), "open: %s", libraw_strerror(rc));
         libraw_close(raw);
         return out;
@@ -106,19 +132,28 @@ static CBRawImage decode_raw_locked(const char *path, int halfSize, int quality)
        displayed exposure jump between photos). sRGB gamma + a fixed gain
        approximates the camera JPEG's mid-tone brightness for these Sony ARW
        samples. The embedded JPEG remains the default culling view. */
-    raw->params.no_auto_bright = 1;
-    raw->params.bright = 2.1f;
-    raw->params.gamm[0] = 1.0 / 2.4;
-    raw->params.gamm[1] = 12.92;
+    if (cb_exposure_profile_is_sony(raw->idata.make, raw->idata.model)) {
+        // Gate 3 / v1.0.1 Sony baseline — do not change these values.
+        raw->params.no_auto_bright = 1;
+        raw->params.bright = 2.1f;
+        raw->params.gamm[0] = 1.0 / 2.4;
+        raw->params.gamm[1] = 12.92;
+    } else {
+        // Gate 4A safe fallback for uncalibrated cameras: LibRaw defaults, not Sony 2.1.
+        raw->params.no_auto_bright = 0;
+        raw->params.bright = 1.0f;
+    }
 
     rc = libraw_unpack(raw);
     if (rc != LIBRAW_SUCCESS) {
+        out.errorCode = 3;
         snprintf(out.error, sizeof(out.error), "unpack: %s", libraw_strerror(rc));
         libraw_close(raw);
         return out;
     }
     rc = libraw_dcraw_process(raw);
     if (rc != LIBRAW_SUCCESS) {
+        out.errorCode = 3;
         snprintf(out.error, sizeof(out.error), "process: %s", libraw_strerror(rc));
         libraw_close(raw);
         return out;
@@ -127,11 +162,13 @@ static CBRawImage decode_raw_locked(const char *path, int halfSize, int quality)
     int errcode = 0;
     libraw_processed_image_t *img = libraw_dcraw_make_mem_image(raw, &errcode);
     if (img == NULL) {
+        out.errorCode = 4;
         snprintf(out.error, sizeof(out.error), "make_mem_image failed (%d)", errcode);
         libraw_close(raw);
         return out;
     }
     if (img->type != LIBRAW_IMAGE_BITMAP || img->bits != 8) {
+        out.errorCode = 4;
         snprintf(out.error, sizeof(out.error), "unexpected output type=%d bits=%u",
                  (int)img->type, (unsigned)img->bits);
         libraw_dcraw_clear_mem(img);
@@ -139,9 +176,19 @@ static CBRawImage decode_raw_locked(const char *path, int halfSize, int quality)
         return out;
     }
 
+    if (img->width <= 0 || img->height <= 0 ||
+        (size_t)img->width > SIZE_MAX / (size_t)img->height ||
+        (size_t)img->width * (size_t)img->height > SIZE_MAX / 4) {
+        out.errorCode = 6;
+        snprintf(out.error, sizeof(out.error), "invalid/overflow image dimensions");
+        libraw_dcraw_clear_mem(img);
+        libraw_close(raw);
+        return out;
+    }
     size_t pixels = (size_t)img->width * (size_t)img->height;
     uint8_t *rgba = (uint8_t *)malloc(pixels * 4);
     if (rgba == NULL) {
+        out.errorCode = 6;
         snprintf(out.error, sizeof(out.error), "out of memory (%zu pixels)", pixels);
         libraw_dcraw_clear_mem(img);
         libraw_close(raw);
@@ -164,6 +211,7 @@ static CBRawImage decode_raw_locked(const char *path, int halfSize, int quality)
             rgba[i * 4 + 3] = 255;
         }
     } else {
+        out.errorCode = 4;
         snprintf(out.error, sizeof(out.error), "unsupported channel count %u", (unsigned)img->colors);
         free(rgba);
         libraw_dcraw_clear_mem(img);
@@ -213,27 +261,61 @@ static int bayer_filters_ok(uint32_t filters) {
     return r == 1 && b == 1 && g == 2;
 }
 
+static CBRawInspectInfo inspect_raw_locked(const char *path, int includePreview) {
+    CBRawInspectInfo out;
+    memset(&out, 0, sizeof(out));
+    libraw_data_t *raw = libraw_init(0);
+    if (raw == NULL) { out.errorCode = 1; snprintf(out.error, sizeof(out.error), "libraw_init failed"); return out; }
+    int rc = libraw_open_file(raw, path);
+    if (rc != LIBRAW_SUCCESS) {
+        out.errorCode = 2;
+        snprintf(out.error, sizeof(out.error), "open: %s", libraw_strerror(rc));
+        libraw_close(raw); return out;
+    }
+    out.ok = 1;
+    out.supportsGPU = (raw->idata.colors == 3 && bayer_filters_ok(raw->idata.filters)) ? 1 : 0;
+    out.flip = raw->sizes.flip;
+    out.width = raw->sizes.width;
+    out.height = raw->sizes.height;
+    snprintf(out.make, sizeof(out.make), "%s", raw->idata.make ? raw->idata.make : "");
+    snprintf(out.model, sizeof(out.model), "%s", raw->idata.model ? raw->idata.model : "");
+    if (includePreview && libraw_unpack_thumb(raw) == LIBRAW_SUCCESS && raw->thumbnail.thumb != NULL &&
+        raw->thumbnail.tlength > 0) {
+        out.hasPreview = (raw->thumbnail.tformat == LIBRAW_THUMBNAIL_JPEG) ? 1 : 0;
+        out.previewWidth = raw->thumbnail.twidth;
+        out.previewHeight = raw->thumbnail.theight;
+        out.previewFormat = (int)raw->thumbnail.tformat;
+        out.previewBytes = (long)raw->thumbnail.tlength;
+    }
+    libraw_close(raw);
+    return out;
+}
+
 static CBRawBayer unpack_raw_locked(const char *path) {
     CBRawBayer out;
     memset(&out, 0, sizeof(out));
     libraw_data_t *raw = libraw_init(0);
     if (raw == NULL) {
+        out.errorCode = 1;
         snprintf(out.error, sizeof(out.error), "libraw_init failed");
         return out;
     }
     int rc = libraw_open_file(raw, path);
     if (rc != LIBRAW_SUCCESS) {
+        out.errorCode = 2;
         snprintf(out.error, sizeof(out.error), "open: %s", libraw_strerror(rc));
         libraw_close(raw);
         return out;
     }
     rc = libraw_unpack(raw);
     if (rc != LIBRAW_SUCCESS) {
+        out.errorCode = 3;
         snprintf(out.error, sizeof(out.error), "unpack: %s", libraw_strerror(rc));
         libraw_close(raw);
         return out;
     }
     if (raw->rawdata.raw_image == NULL || raw->idata.colors != 3 || !bayer_filters_ok(raw->idata.filters)) {
+        out.errorCode = 5;
         snprintf(out.error, sizeof(out.error), "not a supported Bayer raw (colors=%d filters=0x%x)",
                  raw->idata.colors, raw->idata.filters);
         libraw_close(raw);
@@ -297,48 +379,46 @@ static CBRawBayer unpack_raw_locked(const char *path) {
     return out;
 }
 
+CBRawInspectInfo cb_inspect_raw(const char *path) {
+    pthread_mutex_lock(&g_libraw_mutex);
+    CBRawInspectInfo out = inspect_raw_locked(path, 0);
+    pthread_mutex_unlock(&g_libraw_mutex);
+    return out;
+}
+
+CBRawInspectInfo cb_inspect_raw_preview(const char *path) {
+    pthread_mutex_lock(&g_libraw_mutex);
+    CBRawInspectInfo out = inspect_raw_locked(path, 1);
+    pthread_mutex_unlock(&g_libraw_mutex);
+    return out;
+}
+
 CBRawBayer cb_unpack_raw(const char *path) {
-    // Unpack-only work uses its own LibRaw handle and does not enter LibRaw's
-    // OpenMP dcraw_process path (the part that is unsafe to run concurrently with
-    // the Homebrew build). Measured 4-thread unpack+max-scan: 59 files/s warm vs
-    // 21 files/s single-thread, so GPU RAW prefetch must be allowed to unpack in
-    // parallel. CPU dcraw_process / preview extraction stay under g_libraw_mutex.
+    // Gate 3A: every LibRaw entry point, including unpack-only and close, holds the
+    // single global mutex. Do not re-expand the unlocked unpack experiment.
+    pthread_mutex_lock(&g_libraw_mutex);
     CBRawBayer out = unpack_raw_locked(path);
+    pthread_mutex_unlock(&g_libraw_mutex);
     return out;
 }
 
 void cb_free_bayer(CBRawBayer *bayer) {
     if (bayer == NULL || bayer->handle == NULL) return;
+    pthread_mutex_lock(&g_libraw_mutex);
     libraw_close((libraw_data_t *)bayer->handle);
+    pthread_mutex_unlock(&g_libraw_mutex);
     bayer->handle = NULL;
     bayer->data = NULL;
 }
 
 int cb_raw_supports_gpu(const char *path) {
-    pthread_mutex_lock(&g_libraw_mutex);
-    libraw_data_t *raw = libraw_init(0);
-    int ok = 0;
-    if (raw != NULL) {
-        int rc = libraw_open_file(raw, path);
-        if (rc == LIBRAW_SUCCESS && raw->idata.colors == 3 && bayer_filters_ok(raw->idata.filters)) {
-            ok = 1;
-        }
-        libraw_close(raw);
-    }
-    pthread_mutex_unlock(&g_libraw_mutex);
-    return ok;
+    CBRawInspectInfo info = cb_inspect_raw(path);
+    return info.ok ? info.supportsGPU : 0;
 }
 
 int cb_raw_flip(const char *path) {
-    pthread_mutex_lock(&g_libraw_mutex);
-    libraw_data_t *raw = libraw_init(0);
-    int flip = 0;
-    if (raw != NULL) {
-        if (libraw_open_file(raw, path) == LIBRAW_SUCCESS) flip = raw->sizes.flip;
-        libraw_close(raw);
-    }
-    pthread_mutex_unlock(&g_libraw_mutex);
-    return flip;
+    CBRawInspectInfo info = cb_inspect_raw(path);
+    return info.ok ? info.flip : 0;
 }
 
 const char *cb_libraw_version(void) {
