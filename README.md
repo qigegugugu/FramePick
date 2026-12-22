@@ -236,7 +236,7 @@ LICENSES/                第三方许可
 
 - X-T4 fit/full pixelSize 统一为 Apple `CIRAWFilter.nativeSize` 的 6240×4160（修复 fit 6240×4168 的 8px 反推偏差；inspect 6246×4170 与 Apple 输出边界事实不改），iPhone flip=6 仍 3024×4032；对焦 transform 自动断言通过。
 - 所有非 Sony 单样本 mean-gain GPU profile 已停用（`gpuProfileTable` 清空），非 Sony Bayer 都走 Apple RAW 最终路径（旧 EOS R 新样本 -18.7，不再强制 GPU 已校准；Sony 基线保留）。
-- Apple RAW 512px 色调：OM-1 +4.2、Z6 +1.5、G9 -4.8、5D4 -13.7、GR3 -12.1、DJI -13.2、EOS R -2.0；M200/R6 Mark III Apple renderTexture 这次返回 nil（未定性，不宣称通过）。
+- Apple RAW 512px 色调：OM-1 +4.2、Z6 +1.5、G9 -4.8、5D4 -13.7、GR3 -12.1、DJI -13.2、EOS R -2.0。Gate6B 更正：之前 M200/R6 Mark III “renderTexture nil”是测试 env 目录指错；正确目录 27/27 全部成功，补测色调见 Gate6B。
 - Apple RAW 性能：OM-1 zoom 370ms/full 633ms；S1M2 96MP (12000×8000) zoom 1617ms/full 9244ms；9 图对比/多窗口/全锁多窗口未测，记录后续建议不做本轮大改。
 - CPU fallback 仍是安全默认（非 Sony `no_auto_bright=0, bright=1.0`），与 Apple RAW 未统一；仅定位为不支持 Apple RAW 时的安全回退。
 - 详见 `docs/Gate6A-3-几何修复-Apple性能与旧profile决策.md`。

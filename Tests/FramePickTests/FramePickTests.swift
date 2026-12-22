@@ -1309,7 +1309,29 @@ final class FramePickTests: XCTestCase {
             print(String(format: "MODERN_APPLE_TONE %@ apple mean=%.1f p5=%.1f p50=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | prev mean=%.1f p5=%.1f p50=%.1f RGB=%.1f/%.1f/%.1f | dmean=%+.1f dRGB=%+.1f/%+.1f/%+.1f", name, lum.reduce(0,+)/Double(n), lum[Int(Double(n)*0.05)], lum[n/2], lum[Int(Double(n)*0.95)], tr/Double(n), tg/Double(n), tbb/Double(n), ps.m, ps.p5, ps.p95, ps.r, ps.g, ps.b, lum.reduce(0,+)/Double(n)-ps.m, tr/Double(n)-ps.r, tg/Double(n)-ps.g, tbb/Double(n)-ps.b))
         }
     }
+
+
+    func testAppleRawNilReproOptional() throws {
+        guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_GATE6B_APPLE_DIR"], !dirPath.isEmpty else {
+            throw XCTSkip("SKIP Gate6B Apple nil repro: set FRAMEPICK_GATE6B_APPLE_DIR")
+        }
+        let dir = URL(fileURLWithPath: dirPath)
+        for name in ["canon_m200.cr3", "canon_r6m3_raw.cr3", "canon_r6m3_craw.cr3"] {
+            let url = dir.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            let supported = AppleRawRenderer.shared.supports(url)
+            for mpOpt in [512, 1024, 0] {
+                let mp: Int? = mpOpt == 0 ? nil : mpOpt
+                var ok = 0, nilCount = 0
+                for _ in 0..<3 {
+                    if AppleRawRenderer.shared.renderTexture(url, maxPixel: mp, exposureEV: 0, usmEnabled: false, contrastGrade: 0) != nil { ok += 1 } else { nilCount += 1 }
+                }
+                print("APPLE_NIL_REPRO \(name) supports=\(supported) maxPixel=\(mp.map(String.init) ?? "full") ok=\(ok) nil=\(nilCount)")
+            }
+        }
+    }
 }
+
 
 
 

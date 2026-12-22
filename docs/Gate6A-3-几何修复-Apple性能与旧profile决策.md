@@ -48,7 +48,7 @@ Apple RAW 与嵌入 JPEG 的 mean/P50/P5/P95/RGB：
 | iPhone flip=6（Gate6A-2） | 128.8 / 45.9 / 128.3 / 205.6 / 120.9,130.0,140.0 | 125.8 / 35.8 / 208.2 / 112.5,128.3,140.8 | +2.9 / +8.4,+1.7,-0.8 |
 
 - 结果：Apple RAW 比 neutral 明显改善，但不等于完全一致：5D4 -13.7、GR3 -12.1、DJI -13.2 仍偏暗，G9 小偏暗 -4.8；不能宣称现代 Bayer 全部校准。需要后续按机型 profile/算法，不用单样本 mean gain。
-- **异常记录**：M200/R6 Mark III RAW/CRAW 之前 AppleRawRenderer.supports 测试 PASS（maxPixel 512 渲染也 pass 过），但本轮 Apple RAW tone 测试中 `renderTexture(maxPixel:512)` 返回 nil。原因未定位（可能 Apple RAW 间歇性/样本路径）；不能宣称这三款 Apple 色调通过；需 Gate6B/后续复现。它们当前 supports=false，若 Apple 渲染 nil，应用会退回预览/现有失败状态，须注意。
+- **更正（Gate6B）**：当时所谓 M200/R6 Mark III `renderTexture(512)` nil 是测试 env 目录指错（这些文件实际在 `/tmp/gate6-modern`，Gate6A-3 tone 测试用 `/tmp/gate6-revelraw`，测试按缺失 SKIP/NOT_RENDERED）。Gate6B 用 `/tmp/gate6-modern` 复测：三文件 × 512/1024/full × 3 次 = 27/27 全部非 nil，无间歇失败。该“间歇 nil”不成立；补测 Apple 色调见 Gate6B 报告。
 - 512px 仅是 fit；没有把 512px 数据外推为全尺寸/所有 ISO。
 
 ## 4. CPU fallback 与 EOS R 旧 profile 决策
