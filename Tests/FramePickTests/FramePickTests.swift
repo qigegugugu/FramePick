@@ -974,7 +974,32 @@ final class FramePickTests: XCTestCase {
         let unchanged = DecodeService.rotateCGImage(img, flip: 0)
         XCTAssertEqual(unchanged?.width, 20); XCTAssertEqual(unchanged?.height, 10)
     }
+
+
+    // MARK: - Gate 4A exposure profile routing
+
+    func testCameraExposureProfilesKeepSonyBaselineOnlyForSony() {
+        let sony = CameraExposureProfile.calibrated(forMake: "SONY", model: "ILCE-7S")
+        XCTAssertNotNil(sony)
+        XCTAssertEqual(sony?.name, "Sony baseline")
+        XCTAssertEqual(sony?.bright ?? 0, 2.1, accuracy: 0.0001)
+        XCTAssertEqual(sony?.noAutoBright, true)
+        XCTAssertTrue(CameraExposureProfile.isSony(make: "SONY", model: "ILCE-7S"))
+        XCTAssertTrue(CameraExposureProfile.isSony(make: "Sony Corporation", model: "ILCE-1"))
+        // No calibrated non-Sony profile: these must take the safe fallback, not Sony values.
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Canon", model: "Canon EOS R5"))
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "NIKON CORPORATION", model: "NIKON D850"))
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "FUJIFILM", model: "X-T5"))
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "OM Digital Solutions", model: "OM-1MarkII"))
+        XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Panasonic", model: "DC-S5M2"))
+        XCTAssertFalse(CameraExposureProfile.isSony(make: "Canon", model: "Canon EOS R5"))
+        // Safe fallback parameters are deliberately NOT the Sony 2.1/no-auto-bright baseline.
+        let safe = CameraExposureProfile.safeFallback
+        XCTAssertEqual(safe.noAutoBright, false)
+        XCTAssertEqual(safe.bright, 1.0, accuracy: 0.0001)
+    }
 }
+
 
 
 

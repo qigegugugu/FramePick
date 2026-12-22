@@ -8,11 +8,16 @@ static int fails = 0;
 int main(int argc, char **argv) {
     if (argc < 2) { fprintf(stderr, "usage: %s RAW\n", argv[0]); return 2; }
     const char *raw = argv[1];
+    CHECK(cb_exposure_profile_is_sony("SONY", "ILCE-7S") == 1, "SONY make selects Sony baseline in C");
+    CHECK(cb_exposure_profile_is_sony("Canon", "EOS R5") == 0, "Canon does not select Sony baseline in C");
+    CHECK(cb_exposure_profile_is_sony("NIKON CORPORATION", "D850") == 0, "Nikon does not select Sony baseline in C");
     CBRawInspectInfo info = cb_inspect_raw(raw);
     CHECK(info.ok == 1, "cb_inspect_raw opens a valid sample");
     CHECK(info.width > 0 && info.height > 0, "cb_inspect_raw copies dimensions");
     CHECK(info.flip >= 0 && info.flip <= 7, "cb_inspect_raw copies flip");
     CHECK(info.errorCode == 0, "valid inspect has errorCode 0");
+    CHECK(strlen(info.make) > 0 || strlen(info.model) > 0, "inspect returns camera make/model for routing");
+    CHECK(cb_exposure_profile_is_sony(info.make, info.model) == 1, "CC0 Sony sample selects calibrated Sony exposure profile");
     CHECK(info.hasPreview == 0, "lightweight cb_inspect_raw does not unpack thumbnail");
     CBRawInspectInfo previewInfo = cb_inspect_raw_preview(raw);
     CHECK(previewInfo.ok == 1 && previewInfo.hasPreview == 1 && previewInfo.previewWidth > 0,

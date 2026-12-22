@@ -19,7 +19,7 @@ capture() {
   local size="${FRAMEPICK_CAPTURE_SIZE:-1280x800}"
   env "$@" YUZE_RESIZE_WINDOW="$size" YUZE_FOLDER="$folder" "$APP" >"$OUT/$name.log" 2>&1 &
   local pid=$!
-  sleep "${FRAMEPICK_UI_SETTLE_SECONDS:-3.3}"
+  sleep "${FRAMEPICK_UI_SETTLE_SECONDS:-4.3}"
   local wid
   wid=$(swift scripts/window_id.swift 2>/dev/null | head -1 | awk '{print $1}')
   if [ -n "${wid:-}" ]; then

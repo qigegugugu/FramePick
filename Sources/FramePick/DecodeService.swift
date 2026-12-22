@@ -56,6 +56,8 @@ struct RawInspection {
     let previewHeight: Int
     let previewFormat: Int
     let previewBytes: Int
+    let make: String
+    let model: String
     let errorCode: Int
     let error: String
 }
@@ -83,7 +85,10 @@ actor DecodeService {
                              flip: Int(info.flip), width: Int(info.width), height: Int(info.height),
                              hasPreview: info.hasPreview != 0, previewWidth: Int(info.previewWidth),
                              previewHeight: Int(info.previewHeight), previewFormat: Int(info.previewFormat),
-                             previewBytes: Int(info.previewBytes), errorCode: Int(info.errorCode),
+                             previewBytes: Int(info.previewBytes),
+                             make: { var copy = info.make; return withUnsafePointer(to: &copy) { $0.withMemoryRebound(to: CChar.self, capacity: 64) { String(cString: $0) } } }(),
+                             model: { var copy = info.model; return withUnsafePointer(to: &copy) { $0.withMemoryRebound(to: CChar.self, capacity: 64) { String(cString: $0) } } }(),
+                             errorCode: Int(info.errorCode),
                              error: { () -> String in
                                  var copy = info.error
                                  return withUnsafePointer(to: &copy) { $0.withMemoryRebound(to: CChar.self, capacity: 256) { String(cString: $0) } }
@@ -298,6 +303,7 @@ actor DecodeService {
         let key = "\(maxPixel.map(String.init) ?? "full")|\(url.path)"
         if let hit = cachedGpuRaw(key) { return hit }
         if let existing = gpuRawInFlight[key] { return await existing.value }
+        guard GPURawRenderer.shared.supports(url) else { return nil }
         let task = Task.detached(priority: priority) { () -> FastFitPreview? in
             guard let out = GPURawRenderer.shared.render(url, maxPixel: maxPixel) else { return nil }
             return FastFitPreview(image: out.image, pixelSize: out.pixelSize)

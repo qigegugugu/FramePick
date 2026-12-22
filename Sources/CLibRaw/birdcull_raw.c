@@ -5,12 +5,29 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pthread.h>
+#include <ctype.h>
 
 /* Homebrew's LibRaw is built with OpenMP and is NOT safe when several
    LibRaw instances decode simultaneously (crashes inside __kmpc_critical /
    LibRaw::copy_bayer). Serialize all LibRaw entry points with one mutex;
    ImageIO JPEG decodes and the UI remain parallel. */
 static pthread_mutex_t g_libraw_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int contains_ci(const char *text, const char *needle) {
+    if (text == NULL || needle == NULL) return 0;
+    size_t nl = strlen(needle);
+    if (nl == 0) return 1;
+    for (const char *p = text; *p; ++p) {
+        size_t i = 0;
+        while (i < nl && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == nl) return 1;
+    }
+    return 0;
+}
+
+int cb_exposure_profile_is_sony(const char *make, const char *model) {
+    return contains_ci(make, "sony") || contains_ci(model, "sony");
+}
 
 static CBRawPreview extract_preview_locked(const char *path) {
     CBRawPreview out;
@@ -115,10 +132,17 @@ static CBRawImage decode_raw_locked(const char *path, int halfSize, int quality)
        displayed exposure jump between photos). sRGB gamma + a fixed gain
        approximates the camera JPEG's mid-tone brightness for these Sony ARW
        samples. The embedded JPEG remains the default culling view. */
-    raw->params.no_auto_bright = 1;
-    raw->params.bright = 2.1f;
-    raw->params.gamm[0] = 1.0 / 2.4;
-    raw->params.gamm[1] = 12.92;
+    if (cb_exposure_profile_is_sony(raw->idata.make, raw->idata.model)) {
+        // Gate 3 / v1.0.1 Sony baseline — do not change these values.
+        raw->params.no_auto_bright = 1;
+        raw->params.bright = 2.1f;
+        raw->params.gamm[0] = 1.0 / 2.4;
+        raw->params.gamm[1] = 12.92;
+    } else {
+        // Gate 4A safe fallback for uncalibrated cameras: LibRaw defaults, not Sony 2.1.
+        raw->params.no_auto_bright = 0;
+        raw->params.bright = 1.0f;
+    }
 
     rc = libraw_unpack(raw);
     if (rc != LIBRAW_SUCCESS) {
@@ -253,6 +277,8 @@ static CBRawInspectInfo inspect_raw_locked(const char *path, int includePreview)
     out.flip = raw->sizes.flip;
     out.width = raw->sizes.width;
     out.height = raw->sizes.height;
+    snprintf(out.make, sizeof(out.make), "%s", raw->idata.make ? raw->idata.make : "");
+    snprintf(out.model, sizeof(out.model), "%s", raw->idata.model ? raw->idata.model : "");
     if (includePreview && libraw_unpack_thumb(raw) == LIBRAW_SUCCESS && raw->thumbnail.thumb != NULL &&
         raw->thumbnail.tlength > 0) {
         out.hasPreview = (raw->thumbnail.tformat == LIBRAW_THUMBNAIL_JPEG) ? 1 : 0;

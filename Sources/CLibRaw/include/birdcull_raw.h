@@ -85,6 +85,8 @@ typedef struct CBRawInspectInfo {
     int previewHeight;
     int previewFormat;
     long previewBytes;
+    char make[64];       ///< copied camera Make (not a LibRaw pointer)
+    char model[64];      ///< copied camera Model
     int errorCode;
     char error[256];     ///< copied message, never a static pointer
 } CBRawInspectInfo;
@@ -98,6 +100,10 @@ CBRawInspectInfo cb_inspect_raw(const char *path);
 /// hasPreview/previewWidth/previewHeight/previewFormat/previewBytes. Use only when
 /// preview metadata is actually needed, not for every support/flip check.
 CBRawInspectInfo cb_inspect_raw_preview(const char *path);
+
+/// Exposure routing helper for Gate 4A: only Sony currently has a calibrated
+/// profile; all other makes must use the safe fallback (LibRaw defaults/Apple RAW).
+int cb_exposure_profile_is_sony(const char *make, const char *model);
 
 /// Back-compat wrappers. Prefer cb_inspect_raw when more than one field is needed.
 int cb_raw_supports_gpu(const char *path);

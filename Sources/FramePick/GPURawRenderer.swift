@@ -111,13 +111,12 @@ final class GPURawRenderer: @unchecked Sendable {
     /// the Metal kernel). X-Trans, Foveon or linear DNG return false and are routed to
     /// the CPU LibRaw / embedded-preview fallback. Cached per path.
     func supports(_ url: URL) -> Bool {
-        let key = url.path
-        supportsLock.lock()
-        if let hit = supportsCache[key] { supportsLock.unlock(); return hit }
-        supportsLock.unlock()
-        let ok = DecodeService.rawInspection(url)?.supportsGPU ?? false
-        supportsLock.lock(); supportsCache[key] = ok; supportsLock.unlock()
-        return ok
+        guard let info = DecodeService.rawInspection(url), info.supportsGPU else { return false }
+        guard CameraExposureProfile.calibrated(forMake: info.make, model: info.model) != nil else {
+            CameraExposureProfile.noteUncalibratedOnce(make: info.make, model: info.model)
+            return false
+        }
+        return true
     }
 
     private func cachedBayer(_ key: String) -> BayerCacheEntry? {
@@ -145,6 +144,7 @@ final class GPURawRenderer: @unchecked Sendable {
     /// LibRaw open/unpack or another 100MB upload. Prefetch renders pass false.
     func renderTexture(_ url: URL, maxPixel: Int? = nil, cacheBayer: Bool = false,
                        exposureEV: Float = 0, usmEnabled: Bool = true, contrastGrade: Int = 0) -> GPURawTexture? {
+        guard supports(url) else { return nil }
         guard let device = device, let queue = queue, let pipeline = pipeline else { return nil }
         let timingOn = ProcessInfo.processInfo.environment["YUZE_GPU_TIMING"] == "1"
         let tStart = CFAbsoluteTimeGetCurrent()

@@ -232,6 +232,12 @@ docs/                    使用说明、开发说明、截图与历史记录
 LICENSES/                第三方许可
 ```
 
+## Gate 4A 跨相机曝光策略
+
+- **Sony 基线保留**（GPU gain `2.15` / `toneGain 0.99` / `contrastK 0.90` / `tonePivot 0.42` / `saturation 1.08`；CPU `no_auto_bright=1, bright=2.1, gamm 1/2.4, 12.92`）。
+- **非 Sony 未校准 Bayer 不再套用 Sony 基线**：`CameraExposureProfile` 目前只有 `sonyBaseline`；未校准机型 `GPURawRenderer.supports=false`，走 Apple RAW 高质量路径（若 `CIRAWFilter` 支持）或嵌入预览/ImageIO 路径；CPU LibRaw fallback 使用安全默认（`no_auto_bright=0`, `bright=1.0`，LibRaw 默认 gamma）。stderr 记一条未校准路由提示，不弹窗。详见 [Gate4A 跨相机曝光与安全降级](docs/Gate4A-跨相机曝光与安全降级.md)。
+- 目前只有 CC0 Sony ILCE-7S 样本做了自动回归；Canon/Nikon/Fuji X-Trans/OM/Panasonic 的公开样本缺失时显式 SKIP，**不宣称这些相机曝光已校准**。未改已验收 UI 视觉/几何。
+
 ## Gate 3B 支持状态（实测边界）
 
 Gate 3B 的格式矩阵只使用公开/可分发 CC0 CC0 Sony ILCE-7S ARW 已验证 `cb_inspect_raw/cb_extract_preview/cb_unpack_raw/cb_decode_raw` 与 Bayer GPU=1；X-Trans、线性 DNG、非 JPEG/缺失预览、非标准 pitch、portrait flip=5/6、Canon CR3/Nikon NEF/Panasonic RW2 等缺少公开样本时**显式跳过，未验证**；不得将历史相机支持说明理解为这些格式已通过 Gate 3B。详见 [Gate3B 格式矩阵与支持矩阵](docs/Gate3B-格式矩阵与支持矩阵.md)。
