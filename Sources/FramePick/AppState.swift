@@ -680,15 +680,22 @@ final class AppState: ObservableObject {
     /// Compare grid thumbnails use the same GPU RAW colour as the main view for ARW,
     /// and the normal full image for JPEGs.
     func compareImage(for url: URL) async -> (image: CGImage, pixelSize: CGSize)? {
+        let t0 = CFAbsoluteTimeGetCurrent()
         if RAWFormats.isRAW(url) {
             // P2-1: compare grid intentionally uses small embedded-JPEG previews for
             // uncalibrated Bayer (gpuRawFit returns nil); do not decode Apple RAW/full per tile.
-            if let gpu = await decode.gpuRawFit(for: url, priority: .userInitiated) { return (gpu.image, gpu.pixelSize) }
-            if let fast = await decode.fitPreview(for: url, priority: .userInitiated) { return (fast.image, fast.pixelSize) }
+            if let gpu = await decode.gpuRawFit(for: url, priority: .userInitiated) {
+                if TestHooks.env(.trace) == "1" { FileHandle.standardError.write("COMPARE_PANE_READY \(url.lastPathComponent) source=gpu ms=\(Int((CFAbsoluteTimeGetCurrent()-t0)*1000))\n".data(using:.utf8)!) }
+                return (gpu.image, gpu.pixelSize)
+            }
+            if let fast = await decode.fitPreview(for: url, priority: .userInitiated) {
+                if !Task.isCancelled, TestHooks.env(.trace) == "1" { FileHandle.standardError.write("COMPARE_PANE_READY \(url.lastPathComponent) source=preview ms=\(Int((CFAbsoluteTimeGetCurrent()-t0)*1000))\n".data(using:.utf8)!) }
+                return Task.isCancelled ? nil : (fast.image, fast.pixelSize)
+            }
             return nil
         }
         if let bundle = await decode.images(for: url, priority: .userInitiated) {
-            return (bundle.full, CGSize(width: bundle.full.width, height: bundle.full.height))
+            return Task.isCancelled ? nil : (bundle.full, CGSize(width: bundle.full.width, height: bundle.full.height))
         }
         return nil
     }
