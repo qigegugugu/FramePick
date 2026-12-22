@@ -190,7 +190,7 @@ actor DecodeService {
         fitPreviewBudgetBytes = min(max(physical / 16, 512 * 1024 * 1024), 1536 * 1024 * 1024)
         zoomPreviewBudgetBytes = min(max(physical / 16, 512 * 1024 * 1024), 1536 * 1024 * 1024)
         gpuRawBudgetBytes = min(max(physical / 8, 1024 * 1024 * 1024), 2048 * 1024 * 1024)
-        let envWorkers = ProcessInfo.processInfo.environment["YUZE_GPU_WORKERS"].flatMap { Int($0) } ?? 3
+        let envWorkers = TestHooks.env(.gpuWorkers).flatMap { Int($0) } ?? 3
         gpuTexConcurrency = max(1, min(6, envWorkers))
     }
 
@@ -326,7 +326,7 @@ actor DecodeService {
         // ~2012×1344 Retina pixels, so 2048 is sharp enough while cutting GPU readback
         // from 50MB to 11MB; measured internal-SSD GPU RAW culling: 28.9 fps at 2048
         // vs 19.9 fps at 4320. Full-resolution RAW is still used for 100%.
-        let override = ProcessInfo.processInfo.environment["YUZE_GPU_FIT_PIXEL"].flatMap { Int($0) }
+        let override = TestHooks.env(.gpuFitPixel).flatMap { Int($0) }
         return await gpuRaw(for: url, maxPixel: override ?? 2048, priority: priority)
     }
 
@@ -370,7 +370,7 @@ actor DecodeService {
         // rounding difference never changes this key, so cache hits are unaffected.
         let key = "\(maxPixel.map(String.init) ?? "full")|\(Int((exposureEV * 100).rounded()))|\(usmEnabled ? 1 : 0)|\(contrastGrade)|\(url.path)"
         if let hit = cachedGpuTex(key) {
-            let timingOn = ProcessInfo.processInfo.environment["YUZE_GPU_TIMING"] == "1"
+            let timingOn = TestHooks.env(.gpuTiming) == "1"
                 || ProcessInfo.processInfo.environment["FRAMEPICK_TIMING"] == "1"
             if timingOn {
                 FileHandle.standardError.write("TIMING gpuCacheHit \(url.lastPathComponent) maxPixel=\(maxPixel.map(String.init) ?? "full")\n".data(using: .utf8)!)
@@ -446,7 +446,7 @@ actor DecodeService {
     /// final Apple texture is already cached, settle almost immediately instead of
     /// waiting the normal 260ms dwell. Returns false for uncached/other parameter keys.
     func hasCachedFitTexture(for url: URL, exposureEV: Float, usmEnabled: Bool, contrastGrade: Int) -> Bool {
-        let override = ProcessInfo.processInfo.environment["YUZE_GPU_FIT_PIXEL"].flatMap { Int($0) }
+        let override = TestHooks.env(.gpuFitPixel).flatMap { Int($0) }
         let mp = override ?? 2048
         let key = "\(mp)|\(Int((exposureEV * 100).rounded()))|\(usmEnabled ? 1 : 0)|\(contrastGrade)|\(url.path)"
         return gpuTexCache[key] != nil
@@ -455,7 +455,7 @@ actor DecodeService {
     func gpuTextureFit(for url: URL, priority: TaskPriority = .utility,
                        exposureEV: Float = 0, usmEnabled: Bool = true, contrastGrade: Int = 0,
                        epoch: Int? = nil) async -> GPURawTexture? {
-        let override = ProcessInfo.processInfo.environment["YUZE_GPU_FIT_PIXEL"].flatMap { Int($0) }
+        let override = TestHooks.env(.gpuFitPixel).flatMap { Int($0) }
         return await gpuRawTexture(for: url, maxPixel: override ?? 2048, priority: priority,
                                    exposureEV: exposureEV, usmEnabled: usmEnabled, contrastGrade: contrastGrade, epoch: epoch)
     }
@@ -663,9 +663,9 @@ actor DecodeService {
     }
 
     nonisolated static func trace(_ message: String) {
-        guard ProcessInfo.processInfo.environment["YUZE_TRACE"] == "1" else { return }
+        guard TestHooks.env(.trace) == "1" else { return }
         let t = CFAbsoluteTimeGetCurrent().truncatingRemainder(dividingBy: 1000) * 1000
-        let line = String(format: "TRACE %.1f ds %@\n", t, message)
+        let line = String(format: "TRACE %.1f ds %@\n", t, TestHooks.sanitizeTrace(message))
         FileHandle.standardError.write(line.data(using: .utf8)!)
     }
     private func trace(_ message: String) { Self.trace(message) }

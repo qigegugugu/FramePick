@@ -18,8 +18,8 @@ for line in open(os.path.join(root, 'scripts/release_yuze_whitelist.txt'), encod
     if len(parts) != 3 or parts[1] not in ('yes', 'no'):
         print('FAIL: malformed whitelist line:', line); sys.exit(2)
     wl[parts[0]] = (parts[1], parts[2])
-if any(readonly != 'yes' for readonly, _ in wl.values()):
-    print('FAIL: release whitelist may contain read-only hooks only'); sys.exit(2)
+if wl:
+    print('FAIL: Gate 5A Release whitelist must be EMPTY; only explicit security-approved exceptions allowed, none currently:', ', '.join(sorted(wl))); sys.exit(2)
 active = set()
 for name in sorted(os.listdir(os.path.join(root, 'Sources/FramePick'))):
     if not name.endswith('.swift'): continue
@@ -38,9 +38,7 @@ for name in sorted(os.listdir(os.path.join(root, 'Sources/FramePick'))):
 bad = sorted(active - set(wl))
 if bad:
     print('FAIL: non-whitelisted active YUZE hooks:', ', '.join(bad)); sys.exit(1)
-print('PASS source active YUZE hooks (%d, all read-only):' % len(active))
-for n in sorted(active):
-    print('  %s — %s' % (n, wl[n][1]))
+print('PASS source active YUZE hooks (0; Release allowlist empty)')
 binpath = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, 'build/FramePick.app/Contents/MacOS/FramePick')
 if os.path.exists(binpath):
     out = subprocess.run(['strings', '-a', binpath], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL).stdout.decode('utf-8', 'ignore')

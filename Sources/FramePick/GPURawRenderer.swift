@@ -150,7 +150,7 @@ final class GPURawRenderer: @unchecked Sendable {
                        exposureEV: Float = 0, usmEnabled: Bool = true, contrastGrade: Int = 0) -> GPURawTexture? {
         guard supports(url) else { return nil }
         guard let device = device, let queue = queue, let pipeline = pipeline else { return nil }
-        let timingOn = ProcessInfo.processInfo.environment["YUZE_GPU_TIMING"] == "1"
+        let timingOn = TestHooks.env(.gpuTiming) == "1"
         let tStart = CFAbsoluteTimeGetCurrent()
         let rawW: Int, rawH: Int, imgW: Int, imgH: Int, leftInt: Int, topInt: Int
         let filtersRaw: UInt32, blackRaw: Float, whiteRaw: Float
@@ -378,7 +378,7 @@ final class GPURawRenderer: @unchecked Sendable {
     func render(_ url: URL, maxPixel: Int? = nil) -> GPURawOutput? {
         guard let gpu = renderTexture(url, maxPixel: maxPixel) else { return nil }
         let outW = gpu.width, outH = gpu.height
-        let timingOn = ProcessInfo.processInfo.environment["YUZE_GPU_TIMING"] == "1"
+        let timingOn = TestHooks.env(.gpuTiming) == "1"
         let t0 = CFAbsoluteTimeGetCurrent()
         var data = Data(count: outW * outH * 4)
         data.withUnsafeMutableBytes { p in

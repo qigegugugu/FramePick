@@ -1142,7 +1142,19 @@ final class FramePickTests: XCTestCase {
         XCTAssertGreaterThan(cpu?.width ?? 0, 1000)
         XCTAssertLessThan(dt, 10, "CPU half fallback must not wait for a 30s GPU/Apple retry")
     }
+
+
+    func testInternalTraceSanitizerStripsAbsolutePaths() {
+        let msg = "gpuRaw /Users/someone/Photos/private.ARW 42ms next /Volumes/2T固态/a/b.ARW"
+        let safe = TestHooks.sanitizeTrace(msg)
+        XCTAssertFalse(safe.contains("/Users/someone"))
+        XCTAssertFalse(safe.contains("/Volumes/2T固态"))
+        XCTAssertTrue(safe.contains("private.ARW"))
+        XCTAssertTrue(safe.contains("b.ARW"))
+        XCTAssertTrue(safe.contains("42ms"))
+    }
 }
+
 
 
 

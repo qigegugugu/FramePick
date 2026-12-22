@@ -24,7 +24,7 @@ struct CompareOverlay: View {
     private static let maxZoom: CGFloat = 4.0
 
     private static var debugInitialZoom: CGFloat {
-        let v = Double(ProcessInfo.processInfo.environment["YUZE_COMPARE_ZOOM"] ?? "1") ?? 1
+        let v = Double(TestHooks.env(.compareZoom) ?? "1") ?? 1
         return CGFloat(min(8.0, max(1.0, v)))
     }
 

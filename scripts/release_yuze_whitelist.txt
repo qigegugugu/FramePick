@@ -1,24 +1,2 @@
-# Release YUZE_* whitelist: name|readonly|purpose
-YUZE_CLIP|yes|screenshot/preview clipping display mode
-YUZE_COMPARE_ZOOM|yes|screenshot initial compare zoom
-YUZE_EMPTY|yes|screenshot empty UI state
-YUZE_FOCUS|yes|screenshot focus-peaking mode
-YUZE_FOCUS_NO_SYSTEM|yes|test: disable system exiftool fallback
-YUZE_FOCUS_TIMING|yes|debug timing output
-YUZE_FOLDER|yes|screenshot/test launch folder (opens folder only)
-YUZE_GPU_FIT_PIXEL|yes|debug max fit pixel size
-YUZE_GPU_TIMING|yes|debug timing output
-YUZE_GPU_WORKERS|yes|debug GPU worker count
-YUZE_LANES|yes|debug prefetch lanes
-YUZE_NO_FILM|yes|screenshot hide filmstrip
-YUZE_RAW|yes|screenshot raw/preview display mode
-YUZE_RESIZE_WINDOW|yes|screenshot window size
-YUZE_SHOW_FILE_MANAGER|yes|screenshot open file manager
-YUZE_SHOW_FOLDER_PICKER|yes|screenshot open folder picker
-YUZE_SHOW_XMP_SYNC|yes|screenshot open XMP assistant
-YUZE_START_COMPARE|yes|screenshot open compare
-YUZE_START_COMPARE_INDICES|yes|screenshot compare selection
-YUZE_START_CONTRAST|yes|screenshot initial contrast
-YUZE_START_EV|yes|screenshot initial EV
-YUZE_TRACE|yes|debug trace output
-YUZE_ZOOM_START|yes|screenshot initial zoom
+# Gate 5A: Release YUZE_* allowlist is intentionally EMPTY (zero test hooks / zero path leakage).
+# InternalTest/DEBUG gated hooks live in sources under #if DEBUG || FRAMEPICK_INTERNAL_TESTING.

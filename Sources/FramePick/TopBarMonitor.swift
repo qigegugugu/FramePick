@@ -22,7 +22,7 @@ final class TopBarMonitor {
 
     func install() {
         guard monitor == nil else { return }
-        if ProcessInfo.processInfo.environment["YUZE_TRACE"] == "1" {
+        if TestHooks.env(.trace) == "1" {
             FileHandle.standardError.write("TRACE TopBarMonitor installed\n".data(using: .utf8)!)
         }
         monitor = NSEvent.addLocalMonitorForEvents(
@@ -60,7 +60,7 @@ final class TopBarMonitor {
                 return event
             }
             if event.clickCount == 2 {
-                if ProcessInfo.processInfo.environment["YUZE_TRACE"] == "1" {
+                if TestHooks.env(.trace) == "1" {
                     FileHandle.standardError.write("TRACE TopBarMonitor doubleClick -> toggleZoom\n".data(using: .utf8)!)
                 }
                 WindowChrome.toggleZoom()
@@ -99,7 +99,7 @@ final class TopBarMonitor {
             if let window = dragWindow {
                 let mouse = NSEvent.mouseLocation
                 let snapped = WindowChrome.snapToEdge(for: window, mouse: mouse)
-                if ProcessInfo.processInfo.environment["YUZE_TRACE"] == "1" {
+                if TestHooks.env(.trace) == "1" {
                     let line = "TRACE TopBarMonitor dragEnd mouse=\(Int(mouse.x)),\(Int(mouse.y)) snapped=\(snapped)\n"
                     FileHandle.standardError.write(line.data(using: .utf8)!)
                 }

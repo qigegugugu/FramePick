@@ -41,6 +41,20 @@ if nm -gU "$BIN" 2>/dev/null | grep -q 'maybeRunSelfTest'; then
 else
   echo "PASS: no selftest entry symbol in release executable"
 fi
+# Gate 5A: no YUZE_* string may remain in the Release bundle, neither in Mach-O
+# files nor in Info.plist/README/embedded resources. (No allowlist entries.)
+for m in "${MACHOS[@]}"; do
+  hits=$(strings -a "$m" | grep -E 'YUZE_[A-Za-z0-9_]+' | head -5 || true)
+  if [ -n "$hits" ]; then echo "FAIL: YUZE_* string in Mach-O: $m"; printf '%s\n' "$hits" | sed 's/^/  /'; rc=1; fi
+done
+if [ -d "$BUNDLE" ]; then
+  while IFS= read -r f; do
+    if ! file -b "$f" 2>/dev/null | grep -q 'Mach-O'; then
+      hits=$(strings -a "$f" 2>/dev/null | grep -E 'YUZE_[A-Za-z0-9_]+' | head -3 || true)
+      if [ -n "$hits" ]; then echo "FAIL: YUZE_* string in resource: $f"; printf '%s\n' "$hits" | sed 's/^/  /'; rc=1; fi
+    fi
+  done < <(find "$BUNDLE" -type f -print)
+fi
 if [ "$rc" -eq 0 ]; then
   "$(command -v python3)" scripts/check_release_yuze_whitelist.py "$BIN" || rc=1
 fi

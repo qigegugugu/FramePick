@@ -52,18 +52,18 @@ struct ContentView: View {
         .task {
             state.bootstrap()
 #if DEBUG || FRAMEPICK_INTERNAL_TESTING
-            if let toast = ProcessInfo.processInfo.environment["YUZE_TEST_TOAST"], !toast.isEmpty {
+            if let toast = TestHooks.env(.testToast), !toast.isEmpty {
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 state.setTransferNotice(toast == "error"
                     ? "文件操作失败：测试提示（可手动关闭）"
                     : "已复制 2 张照片（测试提示）")
             }
 #endif
-            if ProcessInfo.processInfo.environment["YUZE_SHOW_FILE_MANAGER"] == "1" {
+            if TestHooks.env(.showFileManager) == "1" {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 showFileManager = true
             }
-            if ProcessInfo.processInfo.environment["YUZE_SHOW_FOLDER_PICKER"] == "1" {
+            if TestHooks.env(.showFolderPicker) == "1" {
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 guard let folder = state.folderURL else { return }
                 folderPickerRequest = FolderPickerRequest(
@@ -73,7 +73,7 @@ struct ContentView: View {
                     startURL: folder
                 )
             }
-            if ProcessInfo.processInfo.environment["YUZE_SHOW_XMP_SYNC"] == "1" {
+            if TestHooks.env(.showXmpSync) == "1" {
                 try? await Task.sleep(nanoseconds: 700_000_000)
                 showXMPSync = true
             }
@@ -211,7 +211,7 @@ struct ContentView: View {
                 .background(background)
             }
             .frame(maxHeight: .infinity)
-            if state.showFilmstrip && state.files.count > 1 && ProcessInfo.processInfo.environment["YUZE_NO_FILM"] != "1" {
+            if state.showFilmstrip && state.files.count > 1 && TestHooks.env(.noFilm) != "1" {
                 filmstrip
             }
             bottomBar

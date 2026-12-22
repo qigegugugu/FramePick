@@ -54,7 +54,7 @@ actor FocusService {
                                   env: ["PERL5LIB": lib.path], label: "bundled")
         }()
         let env = ProcessInfo.processInfo.environment
-        let skipSystem = env["YUZE_FOCUS_NO_SYSTEM"] == "1" || env["FRAMEPICK_FOCUS_NO_SYSTEM"] == "1"
+        let skipSystem = TestHooks.env(.focusNoSystem) == "1" || env["FRAMEPICK_FOCUS_NO_SYSTEM"] == "1"
         let system: ExifInvocation? = {
             guard !skipSystem else { return nil }
             for path in ["/opt/homebrew/bin/exiftool", "/usr/local/bin/exiftool", "/usr/bin/exiftool"] {
@@ -101,7 +101,7 @@ actor FocusService {
         if Task.isCancelled { releaseProcessSlot(); return nil }
         if let hit = cache[key] { releaseProcessSlot(); return hit }
         let timingEnv = ProcessInfo.processInfo.environment
-        if timingEnv["YUZE_FOCUS_TIMING"] == "1" || timingEnv["FRAMEPICK_TIMING"] == "1" {
+        if TestHooks.env(.focusTiming) == "1" || timingEnv["FRAMEPICK_TIMING"] == "1" {
             FileHandle.standardError.write(
                 "TIMING focusEngine \(invocation.label) \(url.lastPathComponent)\n".data(using: .utf8)!
             )

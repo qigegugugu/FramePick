@@ -296,7 +296,7 @@ final class AppState: ObservableObject {
             }
         }
 #if DEBUG || FRAMEPICK_INTERNAL_TESTING
-        if let configPath = env["YUZE_AUTOTEST_IMPORT_CONFIG"], !configPath.isEmpty {
+        if let configPath = TestHooks.env(.autotestImportConfig), !configPath.isEmpty {
             let err = self.importConfig(from: URL(fileURLWithPath: configPath))
             let cfg = AppConfigStore.shared.config
             let root = CacheLocation.shared.currentRoot?.path ?? "nil"
@@ -307,8 +307,8 @@ final class AppState: ObservableObject {
             CacheLocation.shared.configure(config: AppConfigStore.shared.config, projectFolder: nil)
             _exit(0)
         }
-        if env["YUZE_AUTOTEST_SCAN_BENCH"] == "1" {
-            let path = env["YUZE_FOLDER"] ?? ""
+        if TestHooks.env(.autotestScanBench) == "1" {
+            let path = TestHooks.env(.folder) ?? ""
             let url = URL(fileURLWithPath: path, isDirectory: true)
             let t0 = CFAbsoluteTimeGetCurrent()
             let scan = FolderScanner.scan(url)
@@ -316,7 +316,7 @@ final class AppState: ObservableObject {
             FileHandle.standardError.write(String(format: "SELFTEST scanbench files=%d folders=%d ms=%.1f\n", scan.files.count, scan.folders.count, ms).data(using: .utf8)!)
             _exit(0)
         }
-        if env["YUZE_AUTOTEST_PICKER_REQUEST"] == "1" {
+        if TestHooks.env(.autotestPickerRequest) == "1" {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 900_000_000)
                 guard let self = self else { return }
@@ -329,15 +329,15 @@ final class AppState: ObservableObject {
             }
         }
 #endif
-        if let rawEnv = env["YUZE_RAW"] {
+        if let rawEnv = TestHooks.env(.raw) {
             rawMode = rawEnv == "1"
         }
 #if DEBUG || FRAMEPICK_INTERNAL_TESTING
-        if env["YUZE_RAW"] == nil, env["YUZE_AUTOTEST"] != nil {
+        if TestHooks.env(.raw) == nil, TestHooks.env(.autotest) != nil {
             // Automated timing runs measure the preview/prefetch path unless RAW is explicit.
             rawMode = false
         }
-        if env["YUZE_AUTO_CLOSE"] == "1" {
+        if TestHooks.env(.autoClose) == "1" {
             // Debug hook: verify that closing the last window terminates the app.
             Task {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
@@ -350,24 +350,24 @@ final class AppState: ObservableObject {
             }
         }
 #endif
-        if let evText = env["YUZE_START_EV"], let ev = Double(evText) {
+        if let evText = TestHooks.env(.startEv), let ev = Double(evText) {
             exposureEV = min(3.0, max(-3.0, ev))
         }
-        if let c = env["YUZE_START_CONTRAST"], let v = Int(c) {
+        if let c = TestHooks.env(.startContrast), let v = Int(c) {
             contrastGrade = max(-5, min(5, v))
         }
-        if let f = env["YUZE_FOCUS"], let v = Int(f) {
+        if let f = TestHooks.env(.focus), let v = Int(f) {
             focusPeakingMode = max(0, min(3, v))
         }
-        if let clip = env["YUZE_CLIP"] {
+        if let clip = TestHooks.env(.clip) {
             if clip == "high" || clip == "both" { highlightClipping = true }
             if clip == "low" || clip == "both" { shadowClipping = true }
         }
-        if env["YUZE_START_COMPARE"] == "1" || env["YUZE_START_COMPARE_INDICES"] != nil {
+        if TestHooks.env(.startCompare) == "1" || TestHooks.env(.startCompareIndices) != nil {
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 2_200_000_000)
                 guard let self = self, self.files.count > 1 else { return }
-                if let text = ProcessInfo.processInfo.environment["YUZE_START_COMPARE_INDICES"] {
+                if let text = TestHooks.env(.startCompareIndices) {
                     let idxs = text.split(separator: ",").compactMap { Int($0) }.filter { self.files.indices.contains($0) }
                     let urls = idxs.map { self.files[$0] }
                     if urls.count >= 2 {
@@ -382,7 +382,7 @@ final class AppState: ObservableObject {
                 self.compareEnabled = true
             }
         }
-        if let resize = env["YUZE_RESIZE_WINDOW"] {
+        if let resize = TestHooks.env(.resizeWindow) {
             let parts = resize.split(separator: "x").compactMap { Double($0) }
             if parts.count == 2 {
                 Task { [weak self] in
@@ -398,8 +398,8 @@ final class AppState: ObservableObject {
                 }
             }
         }
-        if env["YUZE_EMPTY"] == "1" { return }
-        if let folder = env["YUZE_FOLDER"], !folder.isEmpty {
+        if TestHooks.env(.empty) == "1" { return }
+        if let folder = TestHooks.env(.folder), !folder.isEmpty {
             open(URL(fileURLWithPath: folder))
 #if DEBUG || FRAMEPICK_INTERNAL_TESTING
             maybeRunSelfTest()
@@ -1557,7 +1557,7 @@ final class AppState: ObservableObject {
     }
 
     private func applyDebugZoomIfNeeded() {
-        if !didApplyDebugZoom, ProcessInfo.processInfo.environment["YUZE_ZOOM_START"] == "actual" {
+        if !didApplyDebugZoom, TestHooks.env(.zoomStart) == "actual" {
             didApplyDebugZoom = true
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 150_000_000)
@@ -1669,7 +1669,7 @@ final class AppState: ObservableObject {
         }
 
         let defaultLanes = 3
-        let laneCount = max(1, min(4, Int(ProcessInfo.processInfo.environment["YUZE_LANES"] ?? "") ?? defaultLanes))
+        let laneCount = max(1, min(4, Int(TestHooks.env(.lanes) ?? "") ?? defaultLanes))
         for lane in 0..<laneCount {
             let laneTargets = targets.enumerated().compactMap { offset, element in
                 offset % laneCount == lane ? element : nil
@@ -2000,7 +2000,7 @@ final class AppState: ObservableObject {
 
     private var timingLoggingEnabled: Bool {
         let env = ProcessInfo.processInfo.environment
-        return env["YUZE_GPU_TIMING"] == "1" || env["FRAMEPICK_TIMING"] == "1"
+        return TestHooks.env(.gpuTiming) == "1" || env["FRAMEPICK_TIMING"] == "1"
     }
 
     private func timingLog(_ message: String) {
@@ -2135,9 +2135,9 @@ final class AppState: ObservableObject {
     // MARK: - Development self-test
 
     func trace(_ message: String) {
-        guard ProcessInfo.processInfo.environment["YUZE_TRACE"] == "1" else { return }
+        guard TestHooks.env(.trace) == "1" else { return }
         let t = CFAbsoluteTimeGetCurrent().truncatingRemainder(dividingBy: 1000) * 1000
-        let line = String(format: "TRACE %.1f %@\n", t, message)
+        let line = String(format: "TRACE %.1f %@\n", t, TestHooks.sanitizeTrace(message))
         FileHandle.standardError.write(line.data(using: .utf8)!)
     }
 
