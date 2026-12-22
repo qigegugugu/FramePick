@@ -128,7 +128,7 @@ enum FileOps {
         do {
             try fm.createDirectory(at: dest, withIntermediateDirectories: false)
             return .success(dest)
-        } catch { return .failure(.underlying(error.localizedDescription)) }
+        } catch { return .failure(.underlying(PathRedactor.redact(error.localizedDescription))) }
     }
 
     /// Copy/move photos (with sidecars) or subfolders using a staged `.part` copy,
@@ -204,18 +204,18 @@ enum FileOps {
                 if move {
                     do { try fm.removeItem(at: src) } catch {
                         failed += 1
-                        failureDetails.append("\(src.lastPathComponent): 已复制到 \(dst.lastPathComponent)，但删除源文件失败：\(error.localizedDescription)")
+                        failureDetails.append("\(src.lastPathComponent): 已复制到 \(dst.lastPathComponent)，但删除源文件失败：\(PathRedactor.redact(error.localizedDescription))")
                     }
                     if sidePart != nil, fm.fileExists(atPath: srcSidecar.path) {
                         do { try fm.removeItem(at: srcSidecar) } catch {
                             failed += 1
-                            failureDetails.append("\(srcSidecar.lastPathComponent): 复制成功但删除源 sidecar 失败：\(error.localizedDescription)")
+                            failureDetails.append("\(srcSidecar.lastPathComponent): 复制成功但删除源 sidecar 失败：\(PathRedactor.redact(error.localizedDescription))")
                         }
                     }
                 }
             } catch {
                 failed += 1
-                failureDetails.append("\(src.lastPathComponent): \(error.localizedDescription)")
+                failureDetails.append("\(src.lastPathComponent): \(PathRedactor.redact(error.localizedDescription))")
                 if journal.entries.last?.original != src.path {
                     journal.entries.append(TransferJournal.Entry(original: src.path, placed: "", state: "failed"))
                 } else if !journal.entries.isEmpty {
@@ -281,14 +281,14 @@ enum FileOps {
                     // photo and its metadata never point at different basenames.
                     do {
                         try fm.moveItem(at: dest, to: url)
-                        return .failure(.underlying("XMP sidecar 重命名失败，已回滚主文件：\(error.localizedDescription)"))
+                        return .failure(.underlying("XMP sidecar 重命名失败，已回滚主文件：\(PathRedactor.redact(error.localizedDescription))"))
                     } catch {
-                        return .failure(.underlying("XMP sidecar 重命名失败，且主文件回滚失败（主文件在 \(dest.lastPathComponent)）：\(error.localizedDescription)"))
+                        return .failure(.underlying("XMP sidecar 重命名失败，且主文件回滚失败（主文件在 \(dest.lastPathComponent)）：\(PathRedactor.redact(error.localizedDescription))"))
                     }
                 }
             }
             return .success(RenameOutcome(original: url, placed: dest, isDirectory: isDir, pairs: pairs))
-        } catch { return .failure(.underlying(error.localizedDescription)) }
+        } catch { return .failure(.underlying(PathRedactor.redact(error.localizedDescription))) }
     }
 
     /// Move selected photos (+ sidecars) or folders to the macOS Trash and record the

@@ -260,6 +260,76 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(RatingStore.parseMetadata(from: text), PhotoMarks(rating: 3, flag: .reject, color: .green))
     }
 
+    func testXMPBOMDeclarationMultivalueUnknownFieldsPreserved() throws {
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("DSC00012.ARW"); try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let existing = "\u{FEFF}<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
+        "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">" +
+        "<rdf:Description rdf:about=\"\" xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:lr=\"http://ns.adobe.com/lightroom/1.0/\" xmp:Rating=\"1\">" +
+        "<dc:subject><rdf:Bag><rdf:li>bird</rdf:li><rdf:li>春节 鸟</rdf:li></rdf:Bag></dc:subject>" +
+        "<lr:hierarchicalSubject><rdf:Bag><rdf:li>animal|bird</rdf:li></rdf:Bag></lr:hierarchicalSubject>" +
+        "<crs:Exposure2012 xmlns:crs=\"http://ns.adobe.com/camera-raw-settings/1.0/\">+0.30</crs:Exposure2012>" +
+        "<unknown:FutureField xmlns:unknown=\"http://example.invalid/ns/\">keep &amp; me</unknown:FutureField>" +
+        "</rdf:Description></rdf:RDF></x:xmpmeta>"
+        try existing.data(using: .utf8)!.write(to: sidecar)
+        let marks = PhotoMarks(rating: 4, flag: .pick, color: .red)
+        guard case .success = RatingStore.write(metadata: marks, for: raw) else { return XCTFail("BOM/XML declaration write should succeed") }
+        let updated = try String(contentsOf: sidecar, encoding: .utf8)
+        XCTAssertTrue(updated.contains("<rdf:li>春节 鸟</rdf:li>"))
+        XCTAssertTrue(updated.contains("<rdf:li>animal|bird</rdf:li>"))
+        XCTAssertTrue(updated.contains("keep &amp; me"))
+        XCTAssertTrue(updated.contains("<crs:Exposure2012"))
+        XCTAssertEqual(RatingStore.parseMetadata(from: updated), marks)
+    }
+
+    func testXMPReadOnlyDirectoryFailsWithoutReplacingSidecar() throws {
+        let dir = try tempDir()
+        let raw = dir.appendingPathComponent("DSC00013.ARW"); try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let original = "<x:xmpmeta><rdf:RDF><rdf:Description xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"1\"/></rdf:RDF></x:xmpmeta>"
+        try original.write(to: sidecar, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        addTeardownBlock { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        let result = RatingStore.write(metadata: PhotoMarks(rating: 5, flag: .pick), for: raw)
+        if case .success = result { XCTFail("read-only folder must fail") }
+        XCTAssertEqual(try String(contentsOf: sidecar, encoding: .utf8), original)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sidecar.path + ".part"))
+        let remaining = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".part") }
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    func testXMPENOSPCFailurePreservesExistingSidecar() throws {
+        guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_ENOSPC_DIR"], !dirPath.isEmpty else {
+            throw XCTSkip("SKIP ENOSPC: set FRAMEPICK_ENOSPC_DIR to a small writable disk-image mount")
+        }
+        let dir = URL(fileURLWithPath: dirPath, isDirectory: true)
+        let raw = dir.appendingPathComponent("DSC00014.ARW"); try touch(raw)
+        let sidecar = RatingStore.xmpURL(for: raw)
+        let original = "<x:xmpmeta><rdf:RDF><rdf:Description xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmp:Rating=\"1\"><keep>yes</keep></rdf:Description></rdf:RDF></x:xmpmeta>"
+        try original.write(to: sidecar, atomically: true, encoding: .utf8)
+        let filler = dir.appendingPathComponent("fill.bin")
+        var wrote = 0
+        defer { try? FileManager.default.removeItem(at: filler) }
+        FileManager.default.createFile(atPath: filler.path, contents: nil)
+        let fh = try FileHandle(forWritingTo: filler)
+        let chunk = Data(repeating: 0x55, count: 64 * 1024)
+        while wrote < 64 * 1024 * 1024 {
+            do { try fh.write(contentsOf: chunk); wrote += chunk.count } catch { break }
+        }
+        let tiny = Data(repeating: 0x55, count: 512)
+        for _ in 0..<512 { do { try fh.write(contentsOf: tiny); wrote += tiny.count } catch { break } }
+        try? fh.close()
+        XCTAssertGreaterThan(wrote, 0, "should have filled some space")
+        let result = RatingStore.write(metadata: PhotoMarks(rating: 5, flag: .pick, color: .red), for: raw)
+        if case .success = result { XCTFail("ENOSPC must fail explicitly") }
+        XCTAssertEqual(try String(contentsOf: sidecar, encoding: .utf8), original)
+        let parts = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".part") }
+        XCTAssertTrue(parts.isEmpty, "failed atomic write must leave no .part")
+        // In-memory marks/UI retry state is not silently persisted as success: value still old.
+        XCTAssertEqual(RatingStore.parseMetadata(from: try String(contentsOf: sidecar, encoding: .utf8)).rating, 1)
+    }
+
     func testXMPWriteFailureDoesNotCorruptExistingFile() async throws {
         let dir = try tempDir()
         let raw = dir.appendingPathComponent("DSC00011.ARW")
@@ -1145,13 +1215,15 @@ final class FramePickTests: XCTestCase {
 
 
     func testInternalTraceSanitizerStripsAbsolutePaths() {
-        let msg = "gpuRaw /Users/someone/Photos/private.ARW 42ms next /Volumes/2T固态/a/b.ARW"
+        let msg = "gpuRaw /Users/someone/My Photos/春节/private bird.ARW 42ms next /Volumes/2T固态/a/b.ARW"
         let safe = TestHooks.sanitizeTrace(msg)
         XCTAssertFalse(safe.contains("/Users/someone"))
+        XCTAssertFalse(safe.contains("My Photos"))
         XCTAssertFalse(safe.contains("/Volumes/2T固态"))
-        XCTAssertTrue(safe.contains("private.ARW"))
+        XCTAssertTrue(safe.contains("private bird.ARW"))
         XCTAssertTrue(safe.contains("b.ARW"))
         XCTAssertTrue(safe.contains("42ms"))
+        XCTAssertEqual(PathRedactor.redact("/Users/me/My Photos/假期/鸟 2.xmp"), "鸟 2.xmp")
     }
 }
 

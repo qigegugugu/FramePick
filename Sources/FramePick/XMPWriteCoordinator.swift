@@ -70,7 +70,7 @@ actor XMPWriteCoordinator {
             let message = error.localizedDescription
             lastErrors[url.path] = message
             FileHandle.standardError.write(
-                "FramePick: XMP write failed: \(message) [\(url.path)]\n".data(using: .utf8)!
+                "FramePick: XMP write failed: \(PathRedactor.redact(message)) [\(url.lastPathComponent)]\n".data(using: .utf8)!
             )
             NotificationCenter.default.post(name: .xmpWriteFailed, object: nil,
                                             userInfo: ["message": message, "path": url.path])

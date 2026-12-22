@@ -32,20 +32,9 @@ enum TestHooks {
         return ProcessInfo.processInfo.environment[name]
     }
     /// Trace is opt-in even in InternalTest; strip absolute-path tokens to basenames.
-    static func sanitizeTrace(_ message: String) -> String {
-        guard let re = try? NSRegularExpression(pattern: "/[^\\s]+") else { return message }
-        let ns = message as NSString
-        let matches = re.matches(in: message, range: NSRange(location: 0, length: ns.length)).reversed()
-        var out = message
-        for m in matches {
-            let token = ns.substring(with: m.range)
-            let base = (token as NSString).lastPathComponent
-            out = (out as NSString).replacingCharacters(in: m.range, with: base)
-        }
-        return out
-    }
+    static func sanitizeTrace(_ message: String) -> String { PathRedactor.redact(message) }
 #else
     static func env(_ key: TestHookKey) -> String? { nil }
-    static func sanitizeTrace(_ message: String) -> String { message }
+    static func sanitizeTrace(_ message: String) -> String { PathRedactor.redact(message) }
 #endif
 }

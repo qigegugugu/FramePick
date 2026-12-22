@@ -278,7 +278,10 @@ enum RatingStore {
     }
 
     private static func patching(_ text: String, marks: PhotoMarks) -> String? {
-        guard var result = patchField(text, qualified: "xmp:Rating", value: String(max(0, min(5, marks.rating))), namespacePrefix: "xmp") else { return nil }
+        // Gate 5B: tolerate UTF-8 BOM before the XML declaration (Lightroom/Bridge exports).
+        var input = text
+        if input.hasPrefix("\u{FEFF}") { input.removeFirst() }
+        guard var result = patchField(input, qualified: "xmp:Rating", value: String(max(0, min(5, marks.rating))), namespacePrefix: "xmp") else { return nil }
         guard let r2 = patchField(result, qualified: "xmp:Label", value: marks.color?.rawValue, namespacePrefix: "xmp") else { return nil }
         result = r2
         let pickValue: String? = {
