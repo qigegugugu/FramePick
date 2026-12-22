@@ -98,6 +98,10 @@ fi
 if [ -d Resources/ExifTool ]; then
     rm -rf "$APP/Contents/Resources/ExifTool"
     cp -R Resources/ExifTool "$APP/Contents/Resources/ExifTool"
+    # Gate 5C: these optional ExifTool XS codecs (LZMA/Brotli) were built against
+    # /opt/homebrew dylibs; removing them keeps the Release app self-contained.
+    rm -rf "$APP/Contents/Resources/ExifTool/lib/darwin-thread-multi-2level/auto/Compress/Raw/Lzma/Lzma.bundle"
+    rm -rf "$APP/Contents/Resources/ExifTool/lib/darwin-thread-multi-2level/auto/IO/Compress/Brotli/Brotli.bundle"
 fi
 
 # Sign bundled dylibs first, then the app. Default is ad-hoc (local testing).

@@ -232,6 +232,14 @@ docs/                    使用说明、开发说明、截图与历史记录
 LICENSES/                第三方许可
 ```
 
+## Gate 5C 发布状态、隐私与日志
+
+- **当前发布为 ad-hoc 签名、未公证**（本机无 Developer ID identity；`codesign -dv` Signature=adhoc, TeamIdentifier=not set）。右侧「仍要打开」/右键打开说明继续有效；`spctl` 在本机 accepted 只因 `override=security disabled`，不等于公证。
+- 本轮 DMG 产物 `dist/FramePick-1.0.1-arm64.dmg` SHA256 `6720657f0e1f729890b30ce34734d7c5d5890ebd7b83ba6c8a893eca865e864f`；DMG 含 Applications 链接，无 InternalTest 水印；InternalTest 打包拒绝；app 全部 Mach-O 为 arm64，`otool -L` 无 `/opt/homebrew`/`/usr/local` 硬路径（移除了 ExifTool 的两个可选 LZMA/Brotli XS codec 以自包含）。
+- **隐私**：不上传照片/不收集路径、无自动遥测；更新检查不自动上传照片；诊断日志仅 InternalTest/Debug opt-in，Release 不读取/不输出 TRACE，Release 零 YUZE_* 字符串；InternalTest trace 把绝对路径 token 脱敏为 basename（空格/中文/Unicode 路径测试通过）。`failureDetails`/XMP stderr 敏感路径走 `PathRedactor`。
+- **已知边界（如实）**：未做真实 Lightroom/Bridge/Capture One XMP 导出样本（SKIP）；ENOSPC 仅 XMP 写测试（hdiutil 4MB 映像）；GUI 退出未落盘/GUI 冲突提示/GUI ENOSPC 未实测；Fujifilm S5000 仅嵌入预览/CPU 回退，不是 X-Trans；CPU fallback 未校准；全锁性能 75.7 iter/s（约无锁 29%，单窗口约 7% 下降）；其他品牌/portrait/线性 DNG/非 JPEG 预览 SKIP。
+- **无真正干净 macOS 14 机器验证**；仅有 stripped-env 启动/退出（PATH=/usr/bin:/bin）及依赖/架构检查。未签名/公证（无证书/账号）。详见 [Gate5C 发布与验收记录](docs/Gate5C-发布与验收记录.md)。
+
 ## Gate 4.6 跨品牌 RAW（本地公开样本诊断与样本级校准）
 
 用 raw.pixls.us 的 CC0 样本补测 Canon EOS R/R6、Nikon D70s、Fujifilm S5000（非 X-Trans）、Olympus E-10、Panasonic DMC-LX7（均只放 `/tmp`，不入库）：C inspect/preview/unpack/decode 全部通过，但 neutral GPU 相比嵌入 JPEG 整体偏暗。现为**具体型号+单张样本的平均亮度 gain 校准**：Canon EOS R（2.02）、Canon EOS R6（2.31）、Nikon D70s（1.28）、Olympus E-10（1.15，预览仅 160×120，证据弱）、Panasonic DMC-LX7（1.67）。512px mean 差从 -7…-34 降到约 ±3/255 内，但仍有残余 RGB 通道差；**这不是完整色彩科学，不是逐 ISO/全型号校准**；D70s/LX7 是旧机型，不代表现代机型；Canon 仅 EOS R/R6 单样本。Sony 基线未变；其他未校准 Bayer 走 neutral GPU；Fujifilm S5000 是旧 SuperCCD 非标准 CFA，已 block GPU，实测 Apple RAW 不支持；实际走嵌入 JPEG 预览（1280×960），随后 CPU half fallback 状态标注为 `CPU 回退 · 非标准 RAW`（2012×1520）；**不是 X-Trans/Fujifilm RAF 已验证**。真正 X-Trans RAF、portrait flip、线性 DNG、非 JPEG/缺失预览、非标准 pitch 仍无样本 SKIP。CPU fallback 尚未按型号校准，可能和 GPU 跳色。详见 [Gate4.6 报告](docs/Gate4.6-跨品牌RAW诊断与校准.md) 与 [Gate4C 技术债/发布清单](docs/Gate4C-技术债收口与Gate5发布清单.md)。
