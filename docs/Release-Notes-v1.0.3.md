@@ -2,7 +2,7 @@
 
 - 2026-12-23 发布（GitHub，开发者未签名 ad-hoc，未公证）。
 - 本版汇总 P1 泛用性、Gate6 跨品牌 Apple RAW 路由与 P2-1 性能/内存优化。
-- DMG：`FramePick-1.0.3-arm64.dmg`；SHA256 与大小以本次 GitHub Release 资产/`.sha256` 文件为准（构建后写入）。
+- DMG：`FramePick-1.0.3-arm64.dmg`；SHA256 `c9116e4ac01ec854385d2e4094db5dc2ad560d1e68e1bd976910012fac780bcf`；大小约 11MB。
 - 签名：ad-hoc，无 Developer ID；Gatekeeper 首次可能需要右键打开/在隐私与安全性中允许。`spctl` 本机 accepted 不能作为公证依据。
 
 ## 改动
