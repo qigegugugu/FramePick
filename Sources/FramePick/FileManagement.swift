@@ -59,18 +59,17 @@ struct FolderPickerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: request.opening ? "folder" : (request.move ? "folder.badge.minus" : "folder.badge.plus"))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(AppTheme.Colors.folderIcon)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(request.opening ? "打开文件夹" : (request.move ? "移动目标文件夹" : "复制目标文件夹"))
                         .font(.system(size: 14, weight: .semibold))
                     Text(request.opening ? "选择要查看的照片文件夹" : "将\(request.move ? "移动" : "复制")：\(request.label)")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.white.opacity(0.55))
+                        .font(AppTheme.Fonts.hint)
+                        .foregroundStyle(AppTheme.Colors.textSecondary)
                 }
                 Spacer()
                 Button("取消", action: onCancel)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.white.opacity(0.7))
+                    .buttonStyle(FrameButtonStyle())
             }
             .padding(16)
             Divider().overlay(fmLine)
@@ -92,11 +91,12 @@ struct FolderPickerView: View {
                                         Text(place.0).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
                                         Spacer(minLength: 0)
                                     }
-                                    .foregroundStyle(currentURL.path == place.2.path ? Color.white : Color.white.opacity(0.68))
+                                    .foregroundStyle(currentURL.path == place.2.path ? AppTheme.Colors.textPrimary : AppTheme.Colors.textSecondary)
                                     .padding(.horizontal, 8).padding(.vertical, 5)
                                     .background(
-                                        RoundedRectangle(cornerRadius: 5).fill(currentURL.path == place.2.path ? Color.accentColor.opacity(0.28) : Color.clear)
+                                        RoundedRectangle(cornerRadius: 5).fill(currentURL.path == place.2.path ? AppTheme.Colors.raised : Color.clear)
                                     )
+                                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(currentURL.path == place.2.path ? AppTheme.Colors.multiBorder.opacity(0.6) : Color.clear, lineWidth: 1))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -118,7 +118,7 @@ struct FolderPickerView: View {
                         .help("上一级")
                         Text(currentURL.path)
                             .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.62))
+                            .foregroundStyle(AppTheme.Colors.textSecondary)
                             .lineLimit(1).truncationMode(.middle)
                             .help(currentURL.path)
                         Spacer(minLength: 6)
@@ -129,7 +129,7 @@ struct FolderPickerView: View {
                         }
                         .buttonStyle(.borderless)
                         .font(.system(size: 11))
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(AppTheme.Colors.folderIcon)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 8)
                     Divider().overlay(fmLine)
@@ -139,9 +139,9 @@ struct FolderPickerView: View {
                     } else if subfolders.isEmpty {
                         VStack(spacing: 6) {
                             Image(systemName: "folder").font(.system(size: 24)).foregroundStyle(.white.opacity(0.22))
-                            Text("没有子文件夹").font(.system(size: 12)).foregroundStyle(.white.opacity(0.45))
+                            Text("没有子文件夹").font(.system(size: 12)).foregroundStyle(AppTheme.Colors.textSecondary)
                             Text("可以直接选择当前文件夹，或点右上角新建文件夹")
-                                .font(.system(size: 10)).foregroundStyle(.white.opacity(0.3))
+                                .font(AppTheme.Fonts.hint).foregroundStyle(AppTheme.Colors.textSecondary)
                         }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
@@ -183,13 +183,14 @@ struct FolderPickerView: View {
             HStack(spacing: 10) {
                 Image(systemName: "folder").foregroundStyle(.white.opacity(0.4))
                 Text(currentURL.path).font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.55)).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(AppTheme.Colors.textSecondary).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
                 Button("取消", action: onCancel)
                     .keyboardShortcut(.cancelAction)
+                    .buttonStyle(FrameButtonStyle())
                 Button(request.opening ? "打开这个文件夹" : (request.move ? "移动到这里" : "复制到这里")) { onPick(currentURL) }
                     .keyboardShortcut(.defaultAction)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(FrameButtonStyle(kind: .primary, horizontal: 12))
             }
             .padding(14)
         }
@@ -252,13 +253,10 @@ struct FolderPickerView: View {
                     Spacer()
                     Button("取消", action: onCancel)
                     Button(confirmTitle, action: onConfirm)
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(FrameButtonStyle(kind: .primary, horizontal: 12))
                 }
             }
-            .padding(18)
-            .background(RoundedRectangle(cornerRadius: 12).fill(fmPanel))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12)))
-            .shadow(color: .black.opacity(0.5), radius: 24)
+            .overlayCard(padding: 18)
         }
     }
 }
@@ -377,32 +375,34 @@ struct FileManagerView: View {
     private var header: some View {
         HStack(spacing: 10) {
             Image(systemName: "folder.badge.gearshape").font(.system(size: 18))
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(AppTheme.Colors.folderIcon)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
                     Text("文件管理").font(.system(size: 16, weight: .semibold))
                     if let wf = effectiveFolder, wf.path != state.folderURL?.path {
                         Text("独立目录").font(.system(size: 9, weight: .semibold))
                             .padding(.horizontal, 5).padding(.vertical, 2)
-                            .background(Capsule().fill(Color.accentColor.opacity(0.25)))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .background(Capsule().fill(AppTheme.Colors.raised))
+                            .overlay(Capsule().stroke(AppTheme.Colors.hairline, lineWidth: 1))
+                            .foregroundStyle(AppTheme.Colors.textSecondary)
                     }
                 }
                 Text(effectiveFolder?.path ?? "")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.5)).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(AppTheme.Colors.textSecondary).lineLimit(1).truncationMode(.middle)
                     .help(effectiveFolder?.path ?? "")
             }
             Spacer()
             Button {
                 if let wf = effectiveFolder { workingFolder = wf.deletingLastPathComponent(); selection = []; reload() }
             } label: { Label("上级", systemImage: "arrow.up") }
-                .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(.white.opacity(0.68))
+                .buttonStyle(FrameButtonStyle())
             Button { showDirPicker = true } label: { Label("切换目录…", systemImage: "folder") }
-                .buttonStyle(.borderless).font(.system(size: 11)).foregroundStyle(Color.accentColor)
+                .buttonStyle(FrameButtonStyle())
             if isWorking || state.transferProgress != nil { ProgressView().controlSize(.small) }
             Button("关闭", action: onClose)
                 .keyboardShortcut(.cancelAction)
+                .buttonStyle(FrameButtonStyle())
         }
         .padding(.horizontal, 16).padding(.vertical, 12)
     }
@@ -450,7 +450,7 @@ struct FileManagerView: View {
             .disabled(items.isEmpty)
             Text("已选 \(selection.count) / \(items.count)")
                 .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(AppTheme.Colors.textSecondary)
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
     }
@@ -477,8 +477,8 @@ struct FileManagerView: View {
         } else if items.isEmpty {
             VStack(spacing: 8) {
                 Image(systemName: "folder").font(.system(size: 32)).foregroundStyle(.white.opacity(0.2))
-                Text("这个文件夹是空的").font(.system(size: 13)).foregroundStyle(.white.opacity(0.5))
-                Text("可以新建文件夹，或关闭后切换到有照片的文件夹").font(.system(size: 11)).foregroundStyle(.white.opacity(0.3))
+                Text("这个文件夹是空的").font(.system(size: 13)).foregroundStyle(AppTheme.Colors.textSecondary)
+                Text("可以新建文件夹，或关闭后切换到有照片的文件夹").font(AppTheme.Fonts.hint).foregroundStyle(AppTheme.Colors.textSecondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -503,28 +503,27 @@ struct FileManagerView: View {
             HStack(spacing: 9) {
                 Image(systemName: selected ? "checkmark.square.fill" : "square")
                     .font(.system(size: 12))
-                    .foregroundStyle(selected ? Color.accentColor : Color.white.opacity(0.35))
+                    .foregroundStyle(selected ? AppTheme.Colors.textPrimary : AppTheme.Colors.textSecondary.opacity(0.6))
                 Image(systemName: item.isFolder ? "folder.fill" : "photo")
                     .font(.system(size: 12))
-                    .foregroundStyle(item.isFolder ? Color(red: 0.36, green: 0.62, blue: 1.0) : Color.white.opacity(0.62))
+                    .foregroundStyle(item.isFolder ? AppTheme.Colors.folderIcon : AppTheme.Colors.textSecondary)
                     .frame(width: 16)
                 Text(item.url.lastPathComponent)
                     .font(.system(size: 12, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(.white.opacity(selected ? 0.95 : 0.80))
+                    .foregroundStyle(selected ? AppTheme.Colors.textPrimary : AppTheme.Colors.textSecondary)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
                 if item.rating > 0 {
-                    Text(String(repeating: "★", count: item.rating))
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.34).opacity(0.9))
+                    RatingView(rating: item.rating, variant: .compact)
                 }
                 Text(item.isFolder ? "文件夹" : item.url.pathExtension.uppercased())
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.3))
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(AppTheme.Colors.textSecondary.opacity(0.8))
                     .frame(width: 52, alignment: .trailing)
             }
             .padding(.horizontal, 14).padding(.vertical, 6)
-            .background(isDropTarget ? Color.accentColor.opacity(0.25) : (selected ? Color.accentColor.opacity(0.13) : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 4).fill(isDropTarget ? AppTheme.Colors.multiBorder.opacity(0.10) : (selected ? AppTheme.Colors.raised : Color.clear)))
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke((selected || isDropTarget) ? AppTheme.Colors.multiBorder.opacity(0.5) : Color.clear, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -585,26 +584,27 @@ struct FileManagerView: View {
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.82))
                         .lineLimit(1)
                     Button("取消") { state.cancelActiveTransfer() }
+                        .buttonStyle(FrameButtonStyle())
                         .buttonStyle(.bordered).controlSize(.small)
                         .help("取消剩余项目；已完成的项不会回滚（移动可用撤销恢复）")
                 }
             }
             HStack(spacing: 8) {
                 if !statusText.isEmpty {
-                    Text(statusText).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                    Text(statusText).font(AppTheme.Fonts.hint).foregroundStyle(AppTheme.Colors.textSecondary)
                         .lineLimit(1).truncationMode(.middle)
                 } else {
                     Text("点行选择；拖拽到文件夹行可复制/移动；支持单独操作照片或子文件夹；移动/删除会同步处理 XMP 评分文件")
-                        .font(.system(size: 10)).foregroundStyle(.white.opacity(0.36))
+                        .font(AppTheme.Fonts.hint).foregroundStyle(AppTheme.Colors.textSecondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
                 if state.hasActiveFilter {
-                    Text("看图筛选保留中：\(state.filterLabel)").font(.system(size: 10)).foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.30).opacity(0.85))
+                    Text("看图筛选保留中：\(state.filterLabel)").font(AppTheme.Fonts.hint).foregroundStyle(AppTheme.Colors.warning)
                         .lineLimit(1)
                 }
                 Text(effectiveFolder?.lastPathComponent ?? state.folderName)
-                    .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.45)).lineLimit(1)
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(AppTheme.Colors.textSecondary).lineLimit(1)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 9)
@@ -618,7 +618,7 @@ struct FileManagerView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(isCreate ? "新建文件夹" : "重命名").font(.system(size: 14, weight: .semibold))
                 if !isCreate, case .rename(let url) = kind {
-                    Text("当前名称：\(url.lastPathComponent)").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
+                    Text("当前名称：\(url.lastPathComponent)").font(.system(size: 11)).foregroundStyle(AppTheme.Colors.textSecondary)
                 }
                 TextField(isCreate ? "文件夹名称" : "新名称", text: $promptText)
                     .textFieldStyle(.roundedBorder)
@@ -635,14 +635,12 @@ struct FileManagerView: View {
                 HStack {
                     Spacer()
                     Button("取消") { promptKind = nil; promptError = nil }
+                        .buttonStyle(FrameButtonStyle())
                     Button(isCreate ? "新建" : "重命名") { commitPrompt(kind) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(FrameButtonStyle(kind: .primary, horizontal: 12))
                 }
             }
-            .padding(18)
-            .background(RoundedRectangle(cornerRadius: 12).fill(fmPanel))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12)))
-            .shadow(color: .black.opacity(0.5), radius: 24)
+            .overlayCard(padding: 18)
         }
     }
 
@@ -688,19 +686,17 @@ struct FileManagerView: View {
                 HStack {
                     Spacer()
                     Button("取消") { pendingMove = nil }
+                        .buttonStyle(FrameButtonStyle())
                     Button("移动") {
                         let urls = pending.urls
                         let folder = pending.folder
                         pendingMove = nil
                         runTransfer(urls, to: folder, move: true)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(FrameButtonStyle(kind: .primary, horizontal: 12))
                 }
             }
-            .padding(18)
-            .background(RoundedRectangle(cornerRadius: 12).fill(fmPanel))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12)))
-            .shadow(color: .black.opacity(0.5), radius: 24)
+            .overlayCard(padding: 18)
         }
     }
 
@@ -715,6 +711,7 @@ struct FileManagerView: View {
                 HStack {
                     Spacer()
                     Button("取消") { showTrashConfirm = false }
+                        .buttonStyle(FrameButtonStyle())
                     Button("移入废纸篓") {
                         showTrashConfirm = false
                         let targets = Array(selection)
@@ -727,14 +724,11 @@ struct FileManagerView: View {
                             reload()
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(FrameButtonStyle(kind: .primary, horizontal: 12))
                     .tint(Color(red: 0.78, green: 0.25, blue: 0.22))
                 }
             }
-            .padding(18)
-            .background(RoundedRectangle(cornerRadius: 12).fill(fmPanel))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12)))
-            .shadow(color: .black.opacity(0.5), radius: 24)
+            .overlayCard(padding: 18)
         }
     }
 
@@ -753,6 +747,7 @@ struct FileManagerView: View {
                     .fixedSize(horizontal: false, vertical: true).frame(width: 360, alignment: .leading)
                 HStack {
                     Button("取消") { pendingDrop = nil }
+                        .buttonStyle(FrameButtonStyle())
                     Spacer()
                     Button("复制到这里") {
                         let urls = drop.urls, folder = drop.folder
@@ -764,13 +759,10 @@ struct FileManagerView: View {
                         pendingDrop = nil
                         pendingMove = PendingMove(urls: urls, folder: folder)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(FrameButtonStyle(kind: .primary, horizontal: 12))
                 }
             }
-            .padding(18)
-            .background(RoundedRectangle(cornerRadius: 12).fill(fmPanel))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12)))
-            .shadow(color: .black.opacity(0.5), radius: 24)
+            .overlayCard(padding: 18)
         }
     }
 

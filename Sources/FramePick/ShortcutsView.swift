@@ -41,7 +41,7 @@ struct ShortcutsView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Image(systemName: "keyboard").font(.system(size: 18)).foregroundStyle(Color.accentColor)
+                Image(systemName: "keyboard").font(.system(size: 18)).foregroundStyle(AppTheme.Colors.textSecondary)
                 Text("键盘快捷键").font(.system(size: 16, weight: .semibold))
                 Spacer()
                 Button("关闭", action: onClose).keyboardShortcut(.cancelAction)
@@ -61,9 +61,7 @@ struct ShortcutsView: View {
                                     Spacer(minLength: 0)
                                 }.padding(.vertical, 3)
                             }
-                        }.padding(12)
-                        .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.04)))
-                        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Color.white.opacity(0.08)))
+                        }.overlayCard()
                     }
                 }.padding(16)
             }

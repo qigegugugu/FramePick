@@ -331,8 +331,9 @@ final class FramePickTests: XCTestCase {
         c.defaultColorFilter = "Red"
         c.windowWidth = 100
         c.windowHeight = 99999
+        let folder = try tempDir()
         c.cacheMode = .global
-        c.cacheDirectory = "/tmp/framepick-cache-test"
+        c.cacheDirectory = folder.appendingPathComponent(".framepick-cache").path
         let n = c.normalized()
         XCTAssertEqual(n.defaultRatingFilter, 5)
         XCTAssertEqual(n.defaultSelectionFilter.flag, .pick)
@@ -346,9 +347,8 @@ final class FramePickTests: XCTestCase {
         let badData = try JSONEncoder().encode(bad)
         XCTAssertThrowsError(try AppConfigStore.decodeForImport(badData))
         XCTAssertThrowsError(try AppConfigStore.decodeForImport(Data("not-json".utf8)))
-        let folder = try tempDir()
         XCTAssertNil(CacheLocation.resolveRoot(config: AppConfig(), projectFolder: folder))
-        XCTAssertEqual(CacheLocation.resolveRoot(config: n, projectFolder: folder)?.path, "/tmp/framepick-cache-test")
+        XCTAssertEqual(CacheLocation.resolveRoot(config: n, projectFolder: folder)?.path, c.cacheDirectory)
         var p = AppConfig(); p.cacheMode = .project
         XCTAssertEqual(CacheLocation.resolveRoot(config: p, projectFolder: folder)?.lastPathComponent, ".framepick-cache")
         XCTAssertNil(CacheLocation.resolveRoot(config: p, projectFolder: nil))
@@ -595,4 +595,170 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(clamped.normalized().focusPeakingMode, 3)
     }
 
+
+
+    func testFocusOverlayLayoutMappingAndNoAF() {
+        let rect = CGRect(x: 100, y: 50, width: 1000, height: 800)
+        for (nx, ny) in [(0.1, 0.1), (0.5, 0.5), (0.9, 0.9)] {
+            let fp = FocusPoint(centerX: CGFloat(nx), centerY: CGFloat(ny), width: 0.05, height: 0.04,
+                                mode: "Zone", areaMode: "AF Points")
+            let f = FocusOverlayLayout.frame(for: fp, in: rect)
+            XCTAssertEqual(f?.center.x ?? -1, rect.minX + CGFloat(nx) * rect.width, accuracy: 0.01)
+            XCTAssertEqual(f?.center.y ?? -1, rect.minY + CGFloat(ny) * rect.height, accuracy: 0.01)
+            XCTAssertEqual(f?.size.width ?? 0, max(18, 0.05 * rect.width), accuracy: 0.01)
+        }
+        let tiny = FocusPoint(centerX: 0.5, centerY: 0.5, width: 0.001, height: 0.001, mode: "Zone", areaMode: "AF Points")
+        XCTAssertEqual(FocusOverlayLayout.frame(for: tiny, in: CGRect(x: 0, y: 0, width: 100, height: 100))?.size, CGSize(width: 18, height: 18))
+        let fp = FocusPoint(centerX: 0.5, centerY: 0.5, width: 0.1, height: 0.1, mode: "Zone", areaMode: "AF Points")
+        XCTAssertNil(FocusOverlayLayout.frame(for: fp, in: .zero))
+    }
+
+
+    func testCanvasGeometrySafeMarginAndSharedFitRatio() {
+        XCTAssertEqual(CanvasGeometry.safeMargin(forViewportWidth: 720), 12)
+        XCTAssertEqual(CanvasGeometry.safeMargin(forViewportWidth: 1024), 15.36, accuracy: 0.001)
+        XCTAssertEqual(CanvasGeometry.safeMargin(forViewportWidth: 1280), 19.2, accuracy: 0.001)
+        XCTAssertEqual(CanvasGeometry.safeMargin(forViewportWidth: 1440), 20)
+        let bounds1024 = CGRect(x: 0, y: 0, width: 1024, height: 700)
+        let avail = CanvasGeometry.availableRect(in: bounds1024)
+        XCTAssertEqual(avail.width, 1024 - 2 * 15.36, accuracy: 0.01)
+        XCTAssertEqual(avail.midX, bounds1024.midX, accuracy: 0.01)
+        let ratio = CanvasGeometry.fitRatio(pixelSize: CGSize(width: 5220, height: 3912),
+                                            backingScale: 2, bounds: bounds1024)
+        XCTAssertLessThanOrEqual(5220 * ratio / 2, avail.width + 0.01)
+        XCTAssertLessThanOrEqual(3912 * ratio / 2, avail.height + 0.01)
+        XCTAssertEqual(ratio, min(avail.width * 2 / 5220, avail.height * 2 / 3912), accuracy: 0.0001)
+        // Fit rect derived with the same available center stays inside the safe inset.
+        let rect = CGRect(x: avail.midX - 5220 * ratio / 2 / 2, y: avail.midY - 3912 * ratio / 2 / 2,
+                          width: 5220 * ratio / 2, height: 3912 * ratio / 2)
+        XCTAssertGreaterThanOrEqual(rect.minX, avail.minX - 0.01)
+        XCTAssertLessThanOrEqual(rect.maxX, avail.maxX + 0.01)
+    }
+
+
+    func testCanvasGeometryThreeViewportsAndFocusAlignment() {
+        let sizes: [(CGFloat, CGFloat)] = [(1024, 700), (1280, 800), (1440, 900)]
+        for (w, h) in sizes {
+            let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+            let available = CanvasGeometry.availableRect(in: bounds)
+            let margin = CanvasGeometry.safeMargin(forViewportWidth: w)
+            XCTAssertEqual(available.minX, margin, accuracy: 0.01, "viewport \(w)×\(h)")
+            XCTAssertEqual(available.maxX, w - margin, accuracy: 0.01)
+            XCTAssertEqual(available.midX, bounds.midX, accuracy: 0.01)
+            let ratio = CanvasGeometry.fitRatio(pixelSize: CGSize(width: 5220, height: 3912),
+                                                backingScale: 2, bounds: bounds)
+            let fitW = 5220 * ratio / 2
+            let fitH = 3912 * ratio / 2
+            let fitRect = CGRect(x: available.midX - fitW / 2, y: available.midY - fitH / 2,
+                                 width: fitW, height: fitH)
+            XCTAssertGreaterThanOrEqual(fitRect.minX, available.minX - 0.01)
+            XCTAssertGreaterThanOrEqual(fitRect.minY, available.minY - 0.01)
+            XCTAssertLessThanOrEqual(fitRect.maxX, available.maxX + 0.01)
+            XCTAssertLessThanOrEqual(fitRect.maxY, available.maxY + 0.01)
+            let zoomed = CGRect(x: available.midX - fitW * 1.25, y: available.midY - fitH * 1.25,
+                                width: fitW * 2.5, height: fitH * 2.5)
+            for (nx, ny) in [(0.1, 0.1), (0.5, 0.5), (0.9, 0.9)] {
+                let fp = FocusPoint(centerX: nx, centerY: ny, width: 0.05, height: 0.04,
+                                    mode: "Zone", areaMode: "AF Points")
+                if let fit = FocusOverlayLayout.frame(for: fp, in: fitRect) {
+                    XCTAssertEqual(fit.center.x, fitRect.minX + nx * fitRect.width, accuracy: 0.01)
+                    XCTAssertEqual(fit.center.y, fitRect.minY + ny * fitRect.height, accuracy: 0.01)
+                } else { XCTFail("fit focus mapping missing") }
+                if let full = FocusOverlayLayout.frame(for: fp, in: zoomed) {
+                    XCTAssertEqual(full.center.x, zoomed.minX + nx * zoomed.width, accuracy: 0.01)
+                    XCTAssertEqual(full.center.y, zoomed.minY + ny * zoomed.height, accuracy: 0.01)
+                } else { XCTFail("zoom focus mapping missing") }
+            }
+        }
+        let fp = FocusPoint(centerX: 0.5, centerY: 0.5, width: 0.1, height: 0.1, mode: "Zone", areaMode: "AF Points")
+        XCTAssertNil(FocusOverlayLayout.frame(for: Optional<FocusPoint>.none, in: CGRect(x: 0, y: 0, width: 100, height: 100)))
+        XCTAssertNil(FocusOverlayLayout.frame(for: fp, in: .zero))
+    }
+
+
+    // MARK: - Gate 1: release safety + cache path safety
+
+    func testCacheSafetyGateRejectsDangerousPathsAndOnlyClearsThumbnails() throws {
+        let fm = FileManager.default
+        defer { CacheLocation.shared.configure(config: AppConfig(), projectFolder: nil) }
+        let folder = try tempDir("framepick-cache-gate")
+        let home = fm.homeDirectoryForCurrentUser.standardizedFileURL
+
+        var bad = AppConfig()
+        bad.cacheMode = .global
+        for dangerous in ["/", home.path, folder.path] {
+            bad.cacheDirectory = dangerous
+            XCTAssertNil(CacheLocation.resolveRoot(config: bad, projectFolder: folder), "must reject cache root: \(dangerous)")
+        }
+        XCTAssertEqual(bad.normalized().cacheMode, .memoryOnly)
+        XCTAssertEqual(bad.normalized().cacheDirectory, "")
+
+        // A symlink named .framepick-cache pointing at a normal user directory must be rejected.
+        let victim = folder.appendingPathComponent("victim", isDirectory: true)
+        try fm.createDirectory(at: victim, withIntermediateDirectories: true)
+        try "user photo".write(to: victim.appendingPathComponent("keep.ARW"), atomically: true, encoding: .utf8)
+        let symlinkParent = folder.appendingPathComponent("symlink-parent", isDirectory: true)
+        try fm.createDirectory(at: symlinkParent, withIntermediateDirectories: true)
+        let symlink = symlinkParent.appendingPathComponent(".framepick-cache", isDirectory: true)
+        try fm.createSymbolicLink(at: symlink, withDestinationURL: victim)
+        var linked = AppConfig(); linked.cacheMode = .global; linked.cacheDirectory = symlink.path
+        XCTAssertNil(CacheLocation.resolveRoot(config: linked, projectFolder: folder))
+
+        // Only a validated app-exclusive root is accepted; marker exists; clear removes only thumbnails/.
+        let safe = folder.appendingPathComponent("safe-cache", isDirectory: true).appendingPathComponent(".framepick-cache", isDirectory: true)
+        var ok = AppConfig(); ok.cacheMode = .global; ok.cacheDirectory = safe.path
+        XCTAssertEqual(CacheLocation.resolveRoot(config: ok, projectFolder: folder)?.standardizedFileURL.path,
+                       safe.standardizedFileURL.path)
+        CacheLocation.shared.configure(config: ok, projectFolder: folder)
+        XCTAssertTrue(fm.fileExists(atPath: safe.appendingPathComponent(".framepick-cache-marker").path))
+        let sentinel = safe.appendingPathComponent("user-keep.txt")
+        try "do not delete".write(to: sentinel, atomically: true, encoding: .utf8)
+        let thumbs = safe.appendingPathComponent("thumbnails", isDirectory: true)
+        try fm.createDirectory(at: thumbs, withIntermediateDirectories: true)
+        let thumbFile = thumbs.appendingPathComponent("thumb.png")
+        try Data([1, 2, 3]).write(to: thumbFile)
+        XCTAssertTrue(CacheLocation.shared.clearDiskCache())
+        XCTAssertTrue(fm.fileExists(atPath: sentinel.path), "clearDiskCache must never delete root-level user files")
+        XCTAssertTrue(fm.fileExists(atPath: safe.appendingPathComponent(".framepick-cache-marker").path))
+        XCTAssertFalse(fm.fileExists(atPath: thumbFile.path), "thumbnails/ should be cleared")
+    }
+
+
+    func testConfigStoreRejectsUnsafeCacheImportAndBacksUpCorruptConfig() throws {
+        let dir = try tempDir("framepick-config-gate")
+        let store = AppConfigStore(testingDirectory: dir)
+        var bad = AppConfig()
+        bad.cacheMode = .global
+        bad.cacheDirectory = "/"
+        let imported = try store.importJSON(JSONEncoder().encode(bad))
+        XCTAssertEqual(imported.cacheMode, .memoryOnly)
+        XCTAssertEqual(imported.cacheDirectory, "")
+        XCTAssertTrue(store.takePendingConfigNotice()?.contains("缓存目录") ?? false)
+        XCTAssertNil(store.takePendingConfigNotice())
+
+        // Serialized replace: in-memory state and the on-disk JSON must agree after concurrent calls.
+        let group = DispatchGroup()
+        let queue = DispatchQueue(label: "framepick.config-gate", attributes: .concurrent)
+        for i in 0..<24 {
+            var c = AppConfig(); c.defaultRatingFilter = i % 6; c.windowWidth = 800 + Double(i)
+            group.enter(); queue.async { _ = store.replace(with: c); group.leave() }
+        }
+        group.wait()
+        let disk = try JSONDecoder().decode(AppConfig.self, from: Data(contentsOf: store.configFileURL))
+        XCTAssertEqual(disk, store.config)
+
+        // Corrupt config: backup before silently replacing with defaults; notice is surfaced.
+        try Data("{not-json".utf8).write(to: store.configFileURL)
+        let fresh = AppConfigStore(testingDirectory: dir)
+        XCTAssertEqual(fresh.config, AppConfig())
+        let notice = fresh.takePendingConfigNotice()
+        XCTAssertTrue(notice?.contains("损坏") ?? false)
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertTrue(names.contains { $0.hasPrefix("config.corrupt-") })
+    }
 }
+
+
+
+
+

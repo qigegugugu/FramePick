@@ -2,6 +2,8 @@ import Foundation
 import AppKit
 import Darwin
 
+#if DEBUG
+
 // Selftest hooks (existing YUZE_AUTOTEST_* behavior preserved) extracted from
 // AppState.swift into an extension so the core state file shrinks and responsibilities
 // stay readable. No new hooks were added in v0.38.
@@ -434,3 +436,4 @@ extension AppState {
             _exit(0)
         }
     }}
+#endif

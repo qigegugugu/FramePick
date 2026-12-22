@@ -9,6 +9,8 @@ struct ContentView: View {
     @State var showFileManager = false
     @State var showXMPSync = false
     @State private var showColorInfo = false
+    @State private var focusHovered = false
+    @State private var focusPulse = false
     @State var folderPickerRequest: FolderPickerRequest?
 
     private let background = Color(red: 0.039, green: 0.043, blue: 0.055)
@@ -27,7 +29,7 @@ struct ContentView: View {
 
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color.accentColor, lineWidth: 3)
+                    .stroke(AppTheme.Colors.textPrimary.opacity(0.65), lineWidth: 3)
                     .padding(8)
                     .allowsHitTesting(false)
             }
@@ -49,6 +51,14 @@ struct ContentView: View {
         }
         .task {
             state.bootstrap()
+#if DEBUG
+            if let toast = ProcessInfo.processInfo.environment["YUZE_TEST_TOAST"], !toast.isEmpty {
+                try? await Task.sleep(nanoseconds: 900_000_000)
+                state.setTransferNotice(toast == "error"
+                    ? "文件操作失败：测试提示（可手动关闭）"
+                    : "已复制 2 张照片（测试提示）")
+            }
+#endif
             if ProcessInfo.processInfo.environment["YUZE_SHOW_FILE_MANAGER"] == "1" {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 showFileManager = true
@@ -136,12 +146,13 @@ struct ContentView: View {
                         onContrast: { state.adjustContrast($0) },
                         onToggleEXIF: { state.showExif.toggle() },
                         onToggleHistogram: { state.showHistogram.toggle() },
-                        onToggleFocus: { state.showFocusPoint.toggle() },
+                        onToggleFocus: { toggleFocusOverlay() },
                         onToggleSidebar: { state.showSidebar.toggle() },
                         onToggleFilmstrip: { state.showFilmstrip.toggle() },
                         onToggleUSM: { state.toggleUSM() },
                         onToggleCompare: { state.toggleCompare() }
                     )
+                    .onHover { focusHovered = $0 }
                     // Never cover a frame that is still visible while the next one
                     // decodes; only the very first load of a folder may show the badge.
                     if state.showLoadingBadge {
@@ -155,7 +166,7 @@ struct ContentView: View {
                                 .frame(maxWidth: 560)
                             if state.hasActiveFilter {
                                 Button("清除全部筛选") { state.clearAllFilters() }
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(FrameButtonStyle(kind: .primary, horizontal: 12))
                                     .help("回到全部照片；不会修改或删除文件")
                             }
                         }
@@ -178,18 +189,22 @@ struct ContentView: View {
                         CompareOverlay()
                     }
                     if let notice = state.transferNotice {
-                        Text(notice)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.9))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 7)
-                            .background(Capsule().fill(Color.black.opacity(0.72)))
-                            .overlay(Capsule().stroke(Color.white.opacity(0.10), lineWidth: 1))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                            .padding(.top, 10)
-                            .allowsHitTesting(false)
+                        GeometryReader { geo in
+                            let overlays = !state.compareEnabled
+                            let left: CGFloat = overlays && state.showExif ? 344 : 0
+                            let right: CGFloat = overlays && state.showHistogram ? 228 : 0
+                            let gap = max(0, geo.size.width - left - right - 32)
+                            let narrow = gap < 320
+                            FrameToast(message: notice,
+                                       kind: state.transferNoticeIsError ? .error : .info,
+                                       onClose: { state.dismissTransferNotice() })
+                                .frame(maxWidth: narrow ? min(480, max(240, geo.size.width - 32)) : min(480, gap))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                                .padding(.top, narrow ? 132 : 10)
+                                .padding(.leading, narrow ? 16 : left + 16)
+                                .padding(.trailing, narrow ? 16 : right + 16)
+                        }
+                        .allowsHitTesting(true)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -255,8 +270,8 @@ struct ContentView: View {
             }
 
             Text("点文件夹直接查看；三角展开子目录")
-                .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.24))
+                .font(AppTheme.Fonts.hint)
+                .foregroundStyle(AppTheme.Colors.textSecondary.opacity(0.72))
                 .padding(.horizontal, 12)
                 .padding(.bottom, 10)
                 .fixedSize(horizontal: false, vertical: true)
@@ -278,6 +293,7 @@ struct ContentView: View {
                             color: state.colorLabel(for: url),
                             isCurrent: offset == state.index,
                             isSelected: state.compareSelection.contains { $0.path == url.path },
+                            compareActive: state.compareEnabled,
                             load: { await state.thumbnail(for: $0) },
                             onTap: { state.filmstripSelect(index: offset, modifiers: NSEvent.modifierFlags) }
                         )
@@ -447,18 +463,17 @@ struct ContentView: View {
                 Button(action: { state.adjustExposure(-0.33) }) {
                     Image(systemName: "minus")
                         .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 26, height: 24)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(FrameButtonStyle(kind: .icon))
                 .disabled(state.exposureEV <= -3.0)
                 .foregroundStyle(.white.opacity(state.exposureEV <= -3.0 ? 0.2 : 0.72))
                 .help("EV −0.33（仅显示；不改写照片）")
                 Button(action: { state.resetExposure() }) {
                     Text(String(format: "EV %+.2f", state.exposureEV))
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(state.exposureEV == 0 ? Color.white.opacity(0.42) : Color.white.opacity(0.88))
-                        .frame(width: 62, height: 24)
+                        .foregroundStyle(state.exposureEV == 0 ? AppTheme.Colors.textSecondary.opacity(0.55) : AppTheme.Colors.textPrimary.opacity(0.9))
+                        .monospacedDigit()
+                        .frame(width: 62, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -466,10 +481,8 @@ struct ContentView: View {
                 Button(action: { state.adjustExposure(0.33) }) {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 26, height: 24)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(FrameButtonStyle(kind: .icon))
                 .disabled(state.exposureEV >= 3.0)
                 .foregroundStyle(.white.opacity(state.exposureEV >= 3.0 ? 0.2 : 0.72))
                 .help("EV +0.33（仅显示；不改写照片）")
@@ -479,18 +492,17 @@ struct ContentView: View {
                 Button(action: { state.adjustContrast(-1) }) {
                     Image(systemName: "minus")
                         .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 26, height: 24)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(FrameButtonStyle(kind: .icon))
                 .disabled(state.contrastGrade <= -5)
                 .foregroundStyle(.white.opacity(state.contrastGrade <= -5 ? 0.2 : 0.72))
                 .help("降低对比度（−1 档，仅显示）")
                 Button(action: { state.resetContrast() }) {
                     Text("对比 \(state.contrastGrade >= 0 ? "+" : "")\(state.contrastGrade)")
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(state.contrastGrade == 0 ? Color.white.opacity(0.42) : Color.white.opacity(0.88))
-                        .frame(width: 50, height: 24)
+                        .foregroundStyle(state.contrastGrade == 0 ? AppTheme.Colors.textSecondary.opacity(0.55) : AppTheme.Colors.textPrimary.opacity(0.9))
+                        .monospacedDigit()
+                        .frame(width: 52, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -498,10 +510,8 @@ struct ContentView: View {
                 Button(action: { state.adjustContrast(1) }) {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .semibold))
-                        .frame(width: 26, height: 24)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(FrameButtonStyle(kind: .icon))
                 .disabled(state.contrastGrade >= 5)
                 .foregroundStyle(.white.opacity(state.contrastGrade >= 5 ? 0.2 : 0.72))
                 .help("提高对比度（+1 档，仅显示）")
@@ -564,7 +574,7 @@ struct ContentView: View {
                     .font(.system(size: 11))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(showColorInfo ? Color.accentColor : Color.white.opacity(0.38))
+            .foregroundStyle(showColorInfo ? AppTheme.Colors.textPrimary : AppTheme.Colors.textSecondary.opacity(0.72))
             .help("色彩与数据可信说明：数据来源、R/G/B 逐通道剪切、ICC/广色域策略")
             .popover(isPresented: $showColorInfo, arrowEdge: .top) {
                 ColorPolicyView(isRaw: state.isRawApplied, histogram: state.histogram)
@@ -575,7 +585,7 @@ struct ContentView: View {
                     .font(.system(size: 11, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(state.showFocusPoint ? Color(red: 1.0, green: 0.80, blue: 0.32) : Color.white.opacity(0.35))
+            .foregroundStyle(state.showFocusPoint ? AppTheme.Colors.textPrimary.opacity(0.86) : AppTheme.Colors.textSecondary.opacity(0.45))
             .help(state.focusPoint == nil ? "相机对焦点：这张没有可用的 AF 位置元数据" : (state.focusIsApproxGrid ? (state.focusApproxHiddenBySetting ? "已按配置隐藏近似对焦网格；可在「配置」菜单重新开启，真实 X/Y 对焦点不受影响" : "近似网格：按 Nikon AFPointsUsed 点名/机型网格估算，尚未用实拍样片校准；仅作参考；可在「配置」菜单关闭") : "显示 / 隐藏相机记录的对焦点位置（\(state.focusPoint?.areaMode ?? "") \(state.focusPoint?.mode ?? "")）"))
 
             Button(action: state.revealCurrentInFinder) {
@@ -583,12 +593,12 @@ struct ContentView: View {
                     .font(.system(size: 11, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.white.opacity(0.38))
+            .foregroundStyle(AppTheme.Colors.textSecondary.opacity(0.80))
             .help("在 Finder 中定位当前照片")
 
             Text("←→ 连播 · Z 适应/100% · 0–5★ · ⌘A 全选")
-                .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.32))
+                .font(AppTheme.Fonts.hint)
+                .foregroundStyle(AppTheme.Colors.textSecondary.opacity(0.75))
                 .lineLimit(1)
         }
         .padding(.horizontal, 16)
@@ -635,12 +645,16 @@ struct ContentView: View {
                         Text(state.currentURL?.lastPathComponent ?? "")
                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.90))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(state.currentURL?.lastPathComponent ?? "")
                         let w = Int(state.imagePixelSize.width)
                         let h = Int(state.imagePixelSize.height)
                         if w > 0 && h > 0 {
                             Text("\(w)×\(h) · \(exif.fileType)")
-                                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                                .foregroundStyle(.white.opacity(0.40))
+                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .foregroundStyle(AppTheme.Colors.textSecondary.opacity(0.88))
+                                .monospacedDigit()
                         }
                     }
                     Rectangle()
@@ -657,16 +671,7 @@ struct ContentView: View {
                     .foregroundStyle(.white.opacity(0.55))
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.black.opacity(0.48))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(Color.white.opacity(0.07), lineWidth: 1)
-        )
+        .overlayCard()
     }
 
     /// Lightroom-style Loupe Info: the metadata card is anchored to the top-left of
@@ -697,46 +702,61 @@ struct ContentView: View {
             let rightInset = hasRect ? max(12, geo.size.width - rect.maxX + 12) : 12
             let topInset = hasRect ? max(rect.minY, 0) + 12 : 12
             let narrowPortrait = hasRect && rect.width < 560
-            let y = narrowPortrait ? max(topInset + 10, rect.minY + rect.height - 52) : topInset + 42
+            let y = narrowPortrait ? max(topInset + 10, rect.minY + rect.height - 54) : topInset + 54
             HistogramCard(data: hist, source: state.isRawApplied ? "RAW" : "预览")
-                .frame(width: 176, height: 84)
-                .position(x: geo.size.width - rightInset - 88, y: y)
+                .frame(width: 200, height: 108)
+                .position(x: geo.size.width - rightInset - 100, y: y)
         }
         .allowsHitTesting(false)
     }
 
     /// Camera AF point/frame recorded in the RAW, mapped onto the currently displayed
     /// upright photo (follows fit/zoom/pan via ViewerController.fullImageRect).
+    private func toggleFocusOverlay() {
+        state.showFocusPoint.toggle()
+        guard state.showFocusPoint else { return }
+        focusPulse = true
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            focusPulse = false
+        }
+    }
+
     private func focusPointOverlay(_ fp: FocusPoint) -> some View {
         GeometryReader { geo in
             let rect = viewer.fullImageRect
-            if rect.width > 1, rect.height > 1 {
-                let cx = rect.minX + fp.centerX * rect.width
-                let cy = rect.minY + fp.centerY * rect.height
-                let w = max(18, fp.width * rect.width)
-                let h = max(18, fp.height * rect.height)
-                let amber = Color(red: 1.0, green: 0.78, blue: 0.25)
+            if let layout = FocusOverlayLayout.frame(for: fp, in: rect) {
+                let cx = layout.center.x, cy = layout.center.y
+                let w = layout.size.width, h = layout.size.height
+                let emphasized = focusHovered || focusPulse
                 ZStack {
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .stroke(Color.black.opacity(0.72), lineWidth: 3)
+                        .stroke(AppTheme.Colors.focusFrameUnder.opacity(0.92), lineWidth: 3)
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .stroke(amber, lineWidth: 1.6)
+                        .stroke(AppTheme.Colors.focusFrame, lineWidth: 1.5)
                     // small center tick so tiny eye-AF boxes remain visible
-                    Rectangle().fill(amber.opacity(0.95)).frame(width: 1.2, height: 9)
-                    Rectangle().fill(amber.opacity(0.95)).frame(width: 9, height: 1.2)
-                    Circle().fill(Color.black.opacity(0.75)).frame(width: 3.6, height: 3.6)
+                    Rectangle().fill(AppTheme.Colors.focusFrame).frame(width: 1.2, height: 9)
+                    Rectangle().fill(AppTheme.Colors.focusFrame).frame(width: 9, height: 1.2)
+                    Circle().fill(AppTheme.Colors.focusFrameUnder.opacity(0.9)).frame(width: 3.6, height: 3.6)
                 }
                 .frame(width: w, height: h)
                 .position(x: cx, y: cy)
+                .opacity(emphasized ? 1.0 : 0.75)
+                .animation(.easeOut(duration: 0.12), value: emphasized)
                 .allowsHitTesting(false)
                 if fp.areaMode.localizedCaseInsensitiveContains("grid approx") {
-                    Text("近似网格 · 未实拍校准")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(Color.black.opacity(0.88))
-                        .padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(Capsule().fill(Color(red: 1.0, green: 0.78, blue: 0.25).opacity(0.92)))
-                        .position(x: cx, y: max(10, cy - h / 2 - 11))
-                        .allowsHitTesting(false)
+                    HStack(spacing: 3) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 8, weight: .semibold))
+                        Text("近似网格 · 未实拍校准")
+                            .font(.system(size: 9, weight: .semibold))
+                    }
+                    .foregroundStyle(AppTheme.Colors.textSecondary)
+                    .padding(.horizontal, 6).padding(.vertical, 2.5)
+                    .background(Capsule().fill(AppTheme.Colors.raised.opacity(0.94)))
+                    .overlay(Capsule().stroke(AppTheme.Colors.hairline, lineWidth: 1))
+                    .position(x: cx, y: max(10, cy - h / 2 - 12))
+                    .allowsHitTesting(false)
                 }
             }
         }
@@ -747,15 +767,16 @@ struct ContentView: View {
     private func compactExifRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Text(label)
-                .font(.system(size: 9.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.40))
-                .frame(width: 27, alignment: .leading)
+                .font(AppTheme.Fonts.hint)
+                .foregroundStyle(AppTheme.Colors.textSecondary.opacity(0.78))
+                .frame(width: 28, alignment: .leading)
             if !value.isEmpty {
                 Text(value)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.86))
+                    .font(AppTheme.Fonts.secondary)
+                    .foregroundStyle(AppTheme.Colors.textPrimary.opacity(0.92))
                     .lineLimit(1)
                     .truncationMode(.middle)
+                    .help(value)
             }
         }
     }
@@ -865,35 +886,16 @@ struct ZoomControls: View {
     var compact: Bool = false
 
     var body: some View {
-        HStack(spacing: compact ? 3 : 4) {
-            Button(action: viewer.zoomOut) {
-                Image(systemName: "minus")
-            }
-            .buttonStyle(PillButtonStyle(horizontal: compact ? 6 : 8))
-            .help("缩小（-）")
-
-            Text(viewer.zoomLabel)
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.72))
-                .frame(minWidth: compact ? 38 : 42)
-                .monospacedDigit()
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-
-            Button(action: viewer.zoomIn) {
-                Image(systemName: "plus")
-            }
-            .buttonStyle(PillButtonStyle(horizontal: compact ? 6 : 8))
-            .help("放大（+）")
-
-            Button("适应") { viewer.fit() }
-                .buttonStyle(PillButtonStyle(active: viewer.isFit, horizontal: compact ? 8 : 10))
-                .help("适应窗口（Z 切换）")
-
-            Button("100%") { viewer.actual() }
-                .buttonStyle(PillButtonStyle(active: viewer.isActual, horizontal: compact ? 8 : 10))
-                .help("100% 查看（Z / 双击 / ⌘+滚轮）")
-        }
+        ZoomSegmentedControl(
+            percentText: viewer.zoomLabel,
+            isFit: viewer.isFit,
+            isActual: viewer.isActual,
+            onZoomOut: viewer.zoomOut,
+            onZoomIn: viewer.zoomIn,
+            onFit: viewer.fit,
+            onActual: viewer.actual,
+            compact: compact
+        )
     }
 }
 
@@ -904,23 +906,8 @@ struct StarRatingView: View {
     let onSet: (Int) -> Void
 
     var body: some View {
-        HStack(spacing: 1) {
-            ForEach(1...5, id: \.self) { i in
-                Button(action: { onSet(i == rating ? 0 : i) }) {
-                    Image(systemName: i <= rating ? "star.fill" : "star")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(
-                            i <= rating
-                                ? Color(red: 1.0, green: 0.80, blue: 0.33)
-                                : Color.white.opacity(0.28)
-                        )
-                        .frame(width: 17, height: 20)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(i == rating ? "清除评分" : "设为 \(i) 星")
-            }
-        }
+        RatingView(rating: rating, variant: .footer, onSet: onSet,
+                   starSize: 12, hitSize: CGSize(width: 17, height: 20))
     }
 }
 
@@ -950,15 +937,11 @@ struct FolderRowView: View {
                 HStack(spacing: 5) {
                     Image(systemName: row.isExpanded ? "folder.fill" : "folder")
                         .font(.system(size: 11))
-                        .foregroundStyle(
-                            isCurrent
-                                ? Color(red: 0.39, green: 0.62, blue: 1.0)
-                                : Color.white.opacity(0.42)
-                        )
+                        .foregroundStyle(isCurrent ? AppTheme.Colors.textPrimary : AppTheme.Colors.textSecondary.opacity(0.78))
                         .frame(width: 15)
                     Text(row.url.lastPathComponent)
-                        .font(.system(size: 12, weight: isCurrent ? .semibold : .regular))
-                        .foregroundStyle(isCurrent ? Color.white : Color.white.opacity(0.68))
+                        .font(.system(size: 11.5, weight: isCurrent ? .semibold : .regular))
+                        .foregroundStyle(isCurrent ? AppTheme.Colors.textPrimary : AppTheme.Colors.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer(minLength: 0)
@@ -969,10 +952,14 @@ struct FolderRowView: View {
         }
         .padding(.leading, 4 + CGFloat(row.depth) * 12)
         .padding(.trailing, 6)
-        .frame(height: 24)
+        .frame(height: 26)
         .background(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(isCurrent ? Color.white.opacity(0.10) : Color.clear)
+            RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
+                .fill(isCurrent ? AppTheme.Colors.raised : Color.clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
+                .stroke(isCurrent ? AppTheme.Colors.multiBorder.opacity(0.72) : Color.clear, lineWidth: 1)
         )
     }
 }
@@ -986,6 +973,7 @@ struct FilmstripThumbnail: View {
     let color: ColorLabel?
     let isCurrent: Bool
     let isSelected: Bool
+    var compareActive: Bool = false
     let load: (URL) async -> CGImage?
     let onTap: () -> Void
     @State private var image: CGImage?
@@ -1019,29 +1007,19 @@ struct FilmstripThumbnail: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)
                     .stroke(
-                        isCurrent ? Color(red: 0.30, green: 0.56, blue: 1.0)
-                        : (isSelected ? Color(red: 1.0, green: 0.70, blue: 0.25) : Color.white.opacity(0.07)),
-                        lineWidth: isCurrent ? 2 : (isSelected ? 1.5 : 1)
+                        isCurrent ? AppTheme.Colors.textPrimary
+                        : ((isSelected && !compareActive) ? AppTheme.Colors.multiBorder : AppTheme.Colors.hairline.opacity(0.72)),
+                        lineWidth: isCurrent ? 1.5 : 1
                     )
             )
-            .overlay(alignment: .topLeading) {
-                if isSelected {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Color(red: 1.0, green: 0.72, blue: 0.25))
-                        .shadow(color: .black.opacity(0.6), radius: 2)
-                        .padding(3)
+            .overlay(alignment: .topTrailing) {
+                if isSelected && compareActive {
+                    SelectionBadge().padding(3)
                 }
             }
             .overlay(alignment: .bottomTrailing) {
                 if rating > 0 {
-                    Text("★ \(rating)")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Color(red: 1.0, green: 0.84, blue: 0.40))
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 1.5)
-                        .background(Capsule().fill(Color.black.opacity(0.68)))
-                        .padding(3)
+                    RatingView(rating: rating, variant: .compact).padding(3)
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -1066,7 +1044,7 @@ struct FilmstripThumbnail: View {
                 }
                 .padding(3)
             }
-            .opacity(isCurrent || isSelected ? 1.0 : 0.72)
+            .opacity(isCurrent || isSelected ? 1.0 : 0.86)
         }
         .buttonStyle(.plain)
         .help("\(url.lastPathComponent)\(rating > 0 ? " · \(rating) 星" : "")\(flag == .pick ? " · 保留" : (flag == .reject ? " · 拒绝" : ""))\(color.map { " · \($0.chineseName)色" } ?? "") · ⇧连续选 ⌘单选多张")
@@ -1207,6 +1185,9 @@ enum WindowChrome {
 
 struct PillButtonStyle: ButtonStyle {
     var active: Bool = false
+    /// The single strongest action in context (e.g. 退出对比): light neutral fill +
+    /// dark text. Never use blue fill for ordinary controls.
+    var primary: Bool = false
     var horizontal: CGFloat = 10
 
     func makeBody(configuration: Configuration) -> some View {
@@ -1214,24 +1195,24 @@ struct PillButtonStyle: ButtonStyle {
             .font(.system(size: 12, weight: .semibold))
             .lineLimit(1)
             .fixedSize(horizontal: true, vertical: false)
-            .foregroundStyle(active ? Color.white : Color.white.opacity(0.88))
+            .foregroundStyle(primary ? AppTheme.Colors.app
+                             : (active ? AppTheme.Colors.textPrimary : AppTheme.Colors.textSecondary))
             .padding(.horizontal, horizontal)
-            .padding(.vertical, 6)
+            .padding(.vertical, 5)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
                     .fill(
-                        active
-                            ? Color(red: 0.19, green: 0.43, blue: 0.93)
-                            : Color.white.opacity(configuration.isPressed ? 0.17 : 0.085)
+                        primary
+                            ? (configuration.isPressed ? Color(red: 0.78, green: 0.82, blue: 0.86) : Color(red: 0.87, green: 0.89, blue: 0.93))
+                            : (active ? AppTheme.Colors.raised : Color.white.opacity(configuration.isPressed ? 0.12 : 0.035))
                     )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .stroke(
-                        active ? Color.white.opacity(0.18) : Color.white.opacity(0.08),
-                        lineWidth: 1
-                    )
+                RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous)
+                    .stroke(primary ? Color.clear
+                             : (active ? AppTheme.Colors.multiBorder.opacity(0.62) : AppTheme.Colors.hairline.opacity(0.72)),
+                            lineWidth: active ? 1.5 : 1)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: AppTheme.Radius.control, style: .continuous))
     }
 }

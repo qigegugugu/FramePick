@@ -44,6 +44,7 @@ final class AppState: ObservableObject {
     @Published var openSourcePickerRequest: Int = 0
     private var lastFilmstripIndex: Int?
     @Published var transferNotice: String?
+    @Published var transferNoticeIsError = false
     @Published var exposureEV: Double = 0
     @Published var contrastGrade: Int = 0
     /// 0 off, 1 high-contrast edges (green E), 2 fine details (red D), 3 both.
@@ -241,6 +242,9 @@ final class AppState: ObservableObject {
     func bootstrap() {
         guard !didBootstrap else { return }
         didBootstrap = true
+        if let notice = AppConfigStore.shared.takePendingConfigNotice() {
+            setTransferNotice(notice)
+        }
         let env = ProcessInfo.processInfo.environment
         if AppConfigStore.shared.config.autoCheckUpdates {
             Task { [weak self] in
@@ -248,6 +252,7 @@ final class AppState: ObservableObject {
                 self?.checkForUpdates(silent: true)
             }
         }
+#if DEBUG
         if let configPath = env["YUZE_AUTOTEST_IMPORT_CONFIG"], !configPath.isEmpty {
             let err = self.importConfig(from: URL(fileURLWithPath: configPath))
             let cfg = AppConfigStore.shared.config
@@ -280,9 +285,12 @@ final class AppState: ObservableObject {
                 )
             }
         }
+#endif
         if let rawEnv = env["YUZE_RAW"] {
             rawMode = rawEnv == "1"
-        } else if env["YUZE_AUTOTEST"] != nil {
+        }
+#if DEBUG
+        if env["YUZE_RAW"] == nil, env["YUZE_AUTOTEST"] != nil {
             // Automated timing runs measure the preview/prefetch path unless RAW is explicit.
             rawMode = false
         }
@@ -298,6 +306,7 @@ final class AppState: ObservableObject {
                 }
             }
         }
+#endif
         if let evText = env["YUZE_START_EV"], let ev = Double(evText) {
             exposureEV = min(3.0, max(-3.0, ev))
         }
@@ -349,13 +358,17 @@ final class AppState: ObservableObject {
         if env["YUZE_EMPTY"] == "1" { return }
         if let folder = env["YUZE_FOLDER"], !folder.isEmpty {
             open(URL(fileURLWithPath: folder))
+#if DEBUG
             maybeRunSelfTest()
+#endif
             return
         }
         let args = CommandLine.arguments.dropFirst().filter { !$0.hasPrefix("-") }
         if let first = args.first, !first.isEmpty {
             open(URL(fileURLWithPath: first))
+#if DEBUG
             maybeRunSelfTest()
+#endif
             return
         }
         // Launched from Finder / Dock with no arguments: return to the last folder.
@@ -876,11 +889,20 @@ final class AppState: ObservableObject {
 
     func setTransferNotice(_ text: String) {
         transferNotice = text
+        let isError = text.contains("失败") || text.contains("错误") || text.contains("无法") || text.contains("取消")
+        transferNoticeIsError = isError
+        let duration: UInt64 = isError ? 6_000_000_000 : 3_200_000_000
         Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_200_000_000)
+            try? await Task.sleep(nanoseconds: duration)
             guard let self = self, self.transferNotice == text else { return }
             self.transferNotice = nil
+            self.transferNoticeIsError = false
         }
+    }
+
+    func dismissTransferNotice() {
+        transferNotice = nil
+        transferNoticeIsError = false
     }
 
     // MARK: - Rendering adjustments (RAW GPU preview only; never writes the photo)

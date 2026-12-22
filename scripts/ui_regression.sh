@@ -16,7 +16,8 @@ capture() {
   if [ ! -d "$folder" ]; then echo "skip $name: fixture $folder missing"; return; fi
   pkill -f "FramePick.app/Contents/MacOS/FramePick" 2>/dev/null || true
   sleep 0.3
-  env "$@" YUZE_RESIZE_WINDOW=1280x800 YUZE_FOLDER="$folder" "$APP" >"$OUT/$name.log" 2>&1 &
+  local size="${FRAMEPICK_CAPTURE_SIZE:-1280x800}"
+  env "$@" YUZE_RESIZE_WINDOW="$size" YUZE_FOLDER="$folder" "$APP" >"$OUT/$name.log" 2>&1 &
   local pid=$!
   sleep 3.3
   local wid
@@ -32,6 +33,23 @@ capture filemanager /tmp/yuze_fm YUZE_SHOW_FILE_MANAGER=1
 capture folderpicker /tmp/yuze_fm YUZE_SHOW_FOLDER_PICKER=1
 capture xmpsync /tmp/yuze_marks YUZE_SHOW_XMP_SYNC=1
 capture compare6 /tmp/yuze_fast6 YUZE_START_COMPARE=1
+
+# P1/P2 optional captures using real 2T固态 samples (skipped if not mounted).
+SAMPLE_2T="${FRAMEPICK_SAMPLE_2T:-/Volumes/2T固态}"
+capture p1-cards-exif-histogram-1280x800 "$SAMPLE_2T/2025.5.1贵州"
+FRAMEPICK_CAPTURE_SIZE=1024x700 capture p1-cards-exif-histogram-1024x700 "$SAMPLE_2T/2025.5.1贵州"
+capture p1-topbar-normal "$SAMPLE_2T/2025.5.1贵州"
+capture p1-topbar-compare "$SAMPLE_2T/2026.9.6观鸟/1" YUZE_START_COMPARE=1
+capture p1-focus-frame-light "$SAMPLE_2T/2026.9.6观鸟/1"
+capture p1-focus-frame-dark "$SAMPLE_2T/2026.11.5观鸟/1"
+capture p2-canvas-safe-fit "$SAMPLE_2T/2025.5.1贵州"
+capture p2-toast-info "$SAMPLE_2T/2025.5.1贵州" YUZE_TEST_TOAST=1
+capture p2-toast-error "$SAMPLE_2T/2025.5.1贵州" YUZE_TEST_TOAST=error
+capture p1-compare-rating-states /tmp/framepick-rating6 YUZE_START_COMPARE=1
+capture p1-folderpicker-neutral "$SAMPLE_2T/2025.5.1贵州" YUZE_SHOW_FOLDER_PICKER=1
+capture p1-filemanager-neutral "$SAMPLE_2T/2025.5.1贵州" YUZE_SHOW_FILE_MANAGER=1
+capture p1-focus-align-fit "$SAMPLE_2T/2026.9.6观鸟/1"
+capture p1-focus-align-zoom "$SAMPLE_2T/2026.9.6观鸟/1" YUZE_ZOOM_START=actual
 PY="${FRAMEPICK_PYTHON:-$(command -v python3 || true)}"
 if [ -x "$PY" ] && ls "$OUT"/*.png >/dev/null 2>&1; then
   "$PY" - "$OUT" "$BASE" "$THRESH" <<'PYEOF'
