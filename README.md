@@ -232,6 +232,10 @@ docs/                    使用说明、开发说明、截图与历史记录
 LICENSES/                第三方许可
 ```
 
+## Gate 6A-2 未校准现代 Bayer 路由
+
+现代未校准 Bayer（如 OM-1、Canon M200/R6 Mark III、Nikon Z6、Panasonic G9/S1M2 等没有 GPU profile key 的型号）不再用偏暗的 neutral GPU 做最终图：`GPURawRenderer.supports=false`，沿用现有 preview-first → Apple RAW 高质量路径（Apple supports 已对这些样本 PASS；首屏预览仍快，最终/zoom 变慢，待 Gate6A-3 量化）。已校准 Sony/旧表型号继续 GPU；未新增单样本 gain，不宣称现代非 Sony 已校准。X-Trans 与 iPhone ProRAW 线性 DNG 走 Apple RAW；通用线性 DNG/portrait flip=5/非 JPEG 预览等仍 SKIP。详见 Gate6A-2 报告。
+
 ## Gate 5C 发布状态、隐私与日志
 
 - **当前发布为 ad-hoc 签名、未公证**（本机无 Developer ID identity；`codesign -dv` Signature=adhoc, TeamIdentifier=not set）。右侧「仍要打开」/右键打开说明继续有效；`spctl` 在本机 accepted 只因 `override=security disabled`，不等于公证。

@@ -117,8 +117,13 @@ final class GPURawRenderer: @unchecked Sendable {
             return false
         }
         if CameraExposureProfile.gpuProfile(forMake: info.make, model: info.model) == nil {
-            // Uncalibrated Bayer is NOT banned from GPU: use neutral tone (not Sony's curve).
+            // Gate 6A-2: no trustworthy generic GPU exposure reference yet. Do NOT
+            // ship a dark single-sample/neutral GPU tone for uncalibrated modern Bayer:
+            // keep the embedded-JPEG preview quickly, then let the existing Apple RAW
+            // path produce the high-quality final texture. Calibrated Sony/table models
+            // continue on the GPU. (No UI/AppState change; this is existing routing.)
             CameraExposureProfile.noteUncalibratedOnce(make: info.make, model: info.model)
+            return false
         }
         return true
     }

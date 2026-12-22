@@ -1240,7 +1240,19 @@ final class FramePickTests: XCTestCase {
             let fit = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
             let zoom = AppleRawRenderer.shared.renderTexture(url, maxPixel: 2560, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
             let full = AppleRawRenderer.shared.renderTexture(url, maxPixel: nil, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
-            print("APPLE_ORIENT \(name) flip=\(info.flip) dims=\(info.width)x\(info.height) fit=\(fit?.width ?? 0)x\(fit?.height ?? 0) zoom=\(zoom?.width ?? 0)x\(zoom?.height ?? 0) full=\(full?.width ?? 0)x\(full?.height ?? 0)")
+            print("APPLE_ORIENT \(name) flip=\(info.flip) dims=\(info.width)x\(info.height) fit=\(fit?.width ?? 0)x\(fit?.height ?? 0) zoom=\(zoom?.width ?? 0)x\(zoom?.height ?? 0) full=\(full?.width ?? 0)x\(full?.height ?? 0) fitPixel=\(fit?.pixelSize.width ?? 0)x\(fit?.pixelSize.height ?? 0) fullPixel=\(full?.pixelSize.width ?? 0)x\(full?.pixelSize.height ?? 0)")
+            if let fit = fit {
+                let tw = fit.width, th = fit.height
+                var tb = [UInt8](repeating: 0, count: tw * th * 4)
+                fit.texture.getBytes(&tb, bytesPerRow: tw * 4, from: MTLRegionMake2D(0, 0, tw, th), mipmapLevel: 0)
+                var lum = [Double](); var tr = 0.0, tg = 0.0, tbb = 0.0
+                for i in 0..<(tw * th) { let r=Double(tb[i*4]), g=Double(tb[i*4+1]), b=Double(tb[i*4+2]); tr += r; tg += g; tbb += b; lum.append(0.2126*r+0.7152*g+0.0722*b) }
+                lum.sort(); let n = lum.count
+                if let preview = DecodeService.extractPreview(url), let pi = DecodeService.decodeImageDownscaled(preview.data, maxPixel: 512), let pori = DecodeService.rotateCGImage(pi, flip: preview.flip) {
+                    let ps = rawDiagStats(pori)
+                    print(String(format: "APPLE_TONE %@ apple mean=%.1f p5=%.1f p50=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | preview mean=%.1f p5=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | dmean=%+.1f dRGB=%+.1f/%+.1f/%+.1f", name, lum.reduce(0,+)/Double(n), lum[Int(Double(n)*0.05)], lum[n/2], lum[Int(Double(n)*0.95)], tr/Double(n), tg/Double(n), tbb/Double(n), ps.m, ps.p5, ps.p95, ps.r, ps.g, ps.b, lum.reduce(0,+)/Double(n)-ps.m, tr/Double(n)-ps.r, tg/Double(n)-ps.g, tbb/Double(n)-ps.b))
+                }
+            }
             XCTAssertNotNil(fit); XCTAssertNotNil(zoom); XCTAssertNotNil(full)
             if info.flip == 6 {
                 // portrait raw must come out portrait (oriented dimensions swapped)
@@ -1251,7 +1263,18 @@ final class FramePickTests: XCTestCase {
             }
         }
     }
+
+
+    func testGate6A2ModernUncalibratedBayerDoesNotUseGPUTable() {
+        // These modern models have no vetted GPU tone; Gate6A-2 routes them to Apple RAW.
+        for (make, model) in [("OM Digital", "OM-1"), ("Canon", "Canon EOS M200"), ("Nikon", "Z 6"), ("Panasonic", "DC-G9"), ("Canon", "EOS 5D Mark IV")] {
+            XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: make, model: model), "\(make) \(model) must not have an unverified GPU tone")
+        }
+        XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Sony", model: "ILCE-7M3"))
+        XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+    }
 }
+
 
 
 
