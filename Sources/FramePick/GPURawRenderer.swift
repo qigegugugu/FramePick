@@ -112,7 +112,11 @@ final class GPURawRenderer: @unchecked Sendable {
     /// the CPU LibRaw / embedded-preview fallback. Cached per path.
     func supports(_ url: URL) -> Bool {
         guard let info = DecodeService.rawInspection(url), info.supportsGPU else { return false }
-        if CameraExposureProfile.calibrated(forMake: info.make, model: info.model) == nil {
+        if CameraExposureProfile.isGPUBlocked(make: info.make, model: info.model) {
+            CameraExposureProfile.noteUncalibratedOnce(make: info.make, model: info.model)
+            return false
+        }
+        if CameraExposureProfile.gpuProfile(forMake: info.make, model: info.model) == nil {
             // Uncalibrated Bayer is NOT banned from GPU: use neutral tone (not Sony's curve).
             CameraExposureProfile.noteUncalibratedOnce(make: info.make, model: info.model)
         }

@@ -232,6 +232,10 @@ docs/                    使用说明、开发说明、截图与历史记录
 LICENSES/                第三方许可
 ```
 
+## Gate 4.6 跨品牌 RAW（本地公开样本诊断与样本级校准）
+
+用 raw.pixls.us 的 CC0 样本补测 Canon EOS R/R6、Nikon D70s、Fujifilm S5000（非 X-Trans）、Olympus E-10、Panasonic DMC-LX7（均只放 `/tmp`，不入库）：C inspect/preview/unpack/decode 全部通过，但 neutral GPU 相比嵌入 JPEG 整体偏暗。现按 `make|model` 增加 GPU gain profile（Canon EOS R 2.02、EOS R6 2.31、Nikon D70s 1.28、Olympus E-10 1.15、Panasonic DMC-LX7 1.67），512px mean 差从 -7…-34 降到约 ±3/255 内（仍有余留通道偏色，未做逐 ISO 校准）。Sony 基线未变；其他未校准 Bayer 走 neutral GPU；Fujifilm S5000 非标准 CFA 已 block GPU，走 Apple RAW/嵌入预览。**真正 X-Trans RAF、portrait flip、线性 DNG、非 JPEG/缺失预览、非标准 pitch 仍无样本 SKIP**。详见 [Gate4.6 报告](docs/Gate4.6-跨品牌RAW诊断与校准.md)。
+
 ## Gate 4.5 Canon CR3 专项（本地公开样本诊断）
 
 已用公网 Photoprism 示例 Canon EOS R CR3（仅 `/tmp` 本地测试，不入库、不提交）验证：`cb_inspect_raw` gpu=1、flip=0、Bayer unpack/decode yes；Gate4A 原先禁用未校准 Canon GPU，改走 Apple RAW（zoom 417ms / full 835ms、首屏 6720×4482 与最终 4480 不一致）。修复后未校准 Bayer 走 **neutral GPU tone**（LibRaw black/white/preMul/rgbCam，不含 Sony 专用 gain/S 曲线/饱和度）：首屏 111ms、zoom 15ms、full 101ms、首屏/最终一致 6742×4498。详细诊断/测试见 [Gate4.5 Canon CR3 报告](docs/Gate4.5-Canon-CR3专项诊断与修复.md)。

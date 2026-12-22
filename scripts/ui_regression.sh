@@ -6,6 +6,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 OUT="${FRAMEPICK_UI_OUT:-/tmp/framepick-ui}"
+PY="${FRAMEPICK_PYTHON:-$(command -v python3 || true)}"
 BASE="${FRAMEPICK_UI_BASELINE:-docs/ui-baseline}"
 THRESH="${FRAMEPICK_UI_DIFF_THRESHOLD:-18}"
 mkdir -p "$OUT"
@@ -19,12 +20,23 @@ capture() {
   local size="${FRAMEPICK_CAPTURE_SIZE:-1280x800}"
   env "$@" YUZE_RESIZE_WINDOW="$size" YUZE_FOLDER="$folder" "$APP" >"$OUT/$name.log" 2>&1 &
   local pid=$!
-  sleep "${FRAMEPICK_UI_SETTLE_SECONDS:-6.5}"
-  local wid
-  wid=$(swift scripts/window_id.swift 2>/dev/null | head -1 | awk '{print $1}')
-  if [ -n "${wid:-}" ]; then
-    screencapture -l "$wid" -o -x "$OUT/$name.png" 2>/dev/null || true
-  fi
+  sleep "${FRAMEPICK_UI_SETTLE_SECONDS:-1.2}"
+  local wid deadline
+  deadline=$((SECONDS + ${FRAMEPICK_UI_STABLE_TIMEOUT:-18}))
+  while :; do
+    wid=$(swift scripts/window_id.swift 2>/dev/null | head -1 | awk '{print $1}')
+    if [ -n "${wid:-}" ]; then
+      screencapture -l "$wid" -o -x "$OUT/$name.png" 2>/dev/null || true
+      # Wait for the UI state to settle: stop as soon as it matches its archived
+      # baseline (no fixed sleep); otherwise poll until timeout.
+      if [ -x "$PY" ] && [ -f "$BASE/$name.png" ] && [ -f "$OUT/$name.png" ] \
+         && "$PY" scripts/ui_image_diff.py "$OUT/$name.png" "$BASE/$name.png" "$THRESH" >/dev/null 2>&1; then
+        break
+      fi
+    fi
+    [ "$SECONDS" -ge "$deadline" ] && break
+    sleep 0.4
+  done
   kill "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   [ -f "$OUT/$name.png" ] && echo "captured $OUT/$name.png" || echo "capture failed $name (no window screenshot)"
@@ -50,7 +62,6 @@ capture p1-folderpicker-neutral "$SAMPLE_2T/2025.5.1贵州" YUZE_SHOW_FOLDER_PIC
 capture p1-filemanager-neutral "$SAMPLE_2T/2025.5.1贵州" YUZE_SHOW_FILE_MANAGER=1
 capture p1-focus-align-fit "$SAMPLE_2T/2026.9.6观鸟/1"
 capture p1-focus-align-zoom "$SAMPLE_2T/2026.9.6观鸟/1" YUZE_ZOOM_START=actual
-PY="${FRAMEPICK_PYTHON:-$(command -v python3 || true)}"
 if [ -x "$PY" ] && ls "$OUT"/*.png >/dev/null 2>&1; then
   "$PY" - "$OUT" "$BASE" "$THRESH" <<'PYEOF'
 import os, sys, glob

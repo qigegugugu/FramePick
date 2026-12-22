@@ -584,3 +584,8 @@ v0.40.0 是自用版结构收尾最后一轮：核心看图/选片/XMP/文件管
 ## Gate 4B fallback 验证边界
 
 Gate4B 已通过 Swift 层测试：生成 JPEG 的 ImageIO 读取/downscale；CC0 Sony ARW 的 AppleRawRenderer.supports + renderTexture(maxPixel:512)（需 `FRAMEPICK_APPLE_RAW_FALLBACK_FILE`，普通测试显式 SKIP）。Canon CR3 / Nikon NEF / Fuji RAF（X-Trans）/ OM ORF / Panasonic RW2、线性 DNG、非 JPEG/缺失预览、非标准 pitch、portrait flip=5/6 RAW 仍缺公开样本，**未验证并显式 SKIP**；不宣称这些格式/曝光已通过。详见 `docs/Gate4B-公开样本与AppleRAW回退矩阵.md`。
+
+
+## Gate 4.6 跨品牌样本级校准
+
+本地/公开样本（不入库）已对 Canon EOS R、Canon EOS R6、Nikon D70s、Olympus E-10、Panasonic DMC-LX7 的 GPU gain 做样本级校准；Sony 基线不变，其他未校准 Bayer 走 neutral GPU；Fujifilm S5000 非标准 CFA 走 Apple RAW/预览，不是 X-Trans 验证。真正 X-Trans、portrait flip=5/6、线性 DNG、非 JPEG/缺失预览/非标准 pitch 仍缺样本 SKIP。详见 `docs/Gate4.6-跨品牌RAW诊断与校准.md`；不宣称未测型号/ISO 已校准。

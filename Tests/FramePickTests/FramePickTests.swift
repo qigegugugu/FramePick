@@ -1041,10 +1041,14 @@ final class FramePickTests: XCTestCase {
 
 
     func testCanonEOSRUsesNeutralGPUNotSonyBaseline() {
+        // Gate4.6: EOS R/R6 now have sample-calibrated GPU gain; they still do not use Sony calibration.
         XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Canon", model: "EOS R"))
         XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
-        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .neutral)
         XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .sony)
+        XCTAssertGreaterThan(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R").gain, 1.5)
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "Canon EOS R5"), .neutral)
+        XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "FinePix S5000") == false || CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
+        XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
         XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "SONY", model: "ILCE-7S"), .sony)
     }
 
@@ -1058,7 +1062,7 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(info?.ok, true)
         XCTAssertEqual(info?.supportsGPU, true, "standard Canon CR3 Bayer should be accepted by inspect")
         XCTAssertEqual(CameraExposureProfile.calibrated(forMake: info?.make ?? "", model: info?.model ?? ""), nil)
-        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: info?.make ?? "", model: info?.model ?? ""), .neutral)
+        XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: info?.make ?? "", model: info?.model ?? ""), .sony)
         XCTAssertTrue(GPURawRenderer.shared.supports(url), "uncalibrated Bayer is allowed through neutral GPU path")
         let preview = DecodeService.extractPreview(url)
         XCTAssertNotNil(preview)
@@ -1070,7 +1074,47 @@ final class FramePickTests: XCTestCase {
             XCTAssertLessThanOrEqual(max(tex.width, tex.height), 514)
         }
     }
+
+
+    private func rawDiagStats(_ image: CGImage) -> (m: Double, p5: Double, p95: Double, r: Double, g: Double, b: Double, w: Int, h: Int) {
+        let w = 64, h = 64
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        let cs = CGColorSpaceCreateDeviceRGB()
+        let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                            space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.interpolationQuality = .low
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        var lum = [Double](); var sr = 0.0, sg = 0.0, sb = 0.0
+        for i in 0..<(w * h) {
+            let r = Double(buf[i*4]), g = Double(buf[i*4+1]), b = Double(buf[i*4+2])
+            sr += r; sg += g; sb += b
+            lum.append(0.2126*r + 0.7152*g + 0.0722*b)
+        }
+        lum.sort(); let n = lum.count
+        return (lum.reduce(0,+)/Double(n), lum[Int(Double(n)*0.05)], lum[Int(Double(n)*0.95)],
+                sr/Double(n), sg/Double(n), sb/Double(n), image.width, image.height)
+    }
+
+    func testCrossBrandNeutralGPUvsEmbeddedExposureDiagnostic() throws {
+        guard let dir = ProcessInfo.processInfo.environment["FRAMEPICK_RAW_DIAG_DIR"], !dir.isEmpty else {
+            throw XCTSkip("SKIP Gate4.6 diagnostic: set FRAMEPICK_RAW_DIAG_DIR to a local sample folder")
+        }
+        let urls = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil)
+            .filter { ["cr3","cr2","nef","raf","orf","rw2","arw","dng"].contains($0.pathExtension.lowercased()) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        for url in urls {
+            guard let info = DecodeService.rawInspection(url), info.ok else { print("DIAG \(url.lastPathComponent) FAILED inspect"); continue }
+            guard let preview = DecodeService.extractPreview(url),
+                  let pimg = DecodeService.decodeImageDownscaled(preview.data, maxPixel: 512),
+                  let pori = DecodeService.rotateCGImage(pimg, flip: preview.flip) else { print("DIAG \(url.lastPathComponent) NO_PREVIEW"); continue }
+            let ps = rawDiagStats(pori)
+            if let out = GPURawRenderer.shared.render(url, maxPixel: 512) {
+                let gs = rawDiagStats(out.image)
+                print(String(format: "DIAG %@ make=%@ model=%@ gpu=%d flip=%d dims=%dx%d prev=%dx%d gpuTone=%@ | prev mean=%.1f p5=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | gpu mean=%.1f p5=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | Δmean=%+.1f ΔRGB=%+.1f/%+.1f/%+.1f", url.lastPathComponent, info.make, info.model, info.supportsGPU ? 1 : 0, info.flip, info.width, info.height, preview.pixelSize.width > 0 ? Int(preview.pixelSize.width) : 0, Int(preview.pixelSize.height), CameraExposureProfile.gpuTone(forMake: info.make, model: info.model) == .neutral ? "neutral" : "sony", ps.m, ps.p5, ps.p95, ps.r, ps.g, ps.b, gs.m, gs.p5, gs.p95, gs.r, gs.g, gs.b, gs.m-ps.m, gs.r-ps.r, gs.g-ps.g, gs.b-ps.b))
+            } else { print("DIAG \(url.lastPathComponent) GPU_RENDER_NIL prevMean=\(ps.m)") }
+        }
+    }
 }
+
 
 
 

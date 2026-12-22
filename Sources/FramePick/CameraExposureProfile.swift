@@ -39,13 +39,47 @@ struct CameraExposureProfile: Equatable {
         name: "Safe fallback", bright: 1.0, noAutoBright: false, gamma0: nil, gamma1: nil, gpuTone: nil
     )
 
-    /// Canon EOS R: neutral GPU tone only, NOT a Sony curve and NOT broadly calibrated.
-    /// Keeps LibRaw black/white/preMul/rgbCam; exposure tuning still pending JPEG comparison.
-    static let canonEOSRNeutral = CameraExposureProfile(
-        name: "Canon EOS R neutral GPU (not exposure-calibrated)", bright: 1.0,
-        noAutoBright: false, gamma0: nil, gamma1: nil, gpuTone: .neutral
+    /// Gate 4.6 sample-calibrated GPU tones. Only these make/model keys are calibrated;
+    /// all other non-Sony Bayer models stay on `.neutral` GPU. Calibration used the
+    /// local raw.pixls.us/CC0 samples compared with their embedded JPEG (512px mean).
+    static let canonEOSR = CameraExposureProfile(
+        name: "Canon EOS R GPU gain (Gate4.6)", bright: 1.0, noAutoBright: false,
+        gamma0: nil, gamma1: nil,
+        gpuTone: GPUToneProfile(gain: 2.02, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0)
     )
-    static let gpuProfileTable: [String: CameraExposureProfile] = ["canon|eos r": canonEOSRNeutral]
+    static let canonEOSR6 = CameraExposureProfile(
+        name: "Canon EOS R6 GPU gain (Gate4.6)", bright: 1.0, noAutoBright: false,
+        gamma0: nil, gamma1: nil,
+        gpuTone: GPUToneProfile(gain: 2.31, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0)
+    )
+    static let nikonD70s = CameraExposureProfile(
+        name: "Nikon D70s GPU gain (Gate4.6)", bright: 1.0, noAutoBright: false,
+        gamma0: nil, gamma1: nil,
+        gpuTone: GPUToneProfile(gain: 1.28, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0)
+    )
+    static let olympusE10 = CameraExposureProfile(
+        name: "Olympus E-10 GPU gain (Gate4.6)", bright: 1.0, noAutoBright: false,
+        gamma0: nil, gamma1: nil,
+        gpuTone: GPUToneProfile(gain: 1.15, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0)
+    )
+    static let panasonicLX7 = CameraExposureProfile(
+        name: "Panasonic DMC-LX7 GPU gain (Gate4.6)", bright: 1.0, noAutoBright: false,
+        gamma0: nil, gamma1: nil,
+        gpuTone: GPUToneProfile(gain: 1.67, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0)
+    )
+    static let gpuProfileTable: [String: CameraExposureProfile] = [
+        "canon|eos r": canonEOSR, "canon|eos r6": canonEOSR6,
+        "nikon|d70s": nikonD70s, "olympus|e-10": olympusE10,
+        "panasonic|dmc-lx7": panasonicLX7
+    ]
+
+    /// Non-standard/unsupported CFA: do not let bayer_filters_ok alone force GPU.
+    /// FinePix S5000 is an old SuperCCD RAF, not a verified X-Trans sample; observed
+    /// magenta GPU output, so route to Apple RAW/embedded preview instead.
+    static let gpuBlockedTable: Set<String> = ["fujifilm|s5000"]
+    static func isGPUBlocked(make: String, model: String) -> Bool {
+        gpuBlockedTable.contains("\(make.lowercased())|\(model.lowercased())")
+    }
 
     /// Extensible calibration table: add per-Make/Model entries here (and an explicit
     /// model match in calibrated(forMake:model:)) after evidence/regression samples exist.
