@@ -1266,7 +1266,8 @@ final class AppState: ObservableObject {
                 self.currentGPUImage = nil
                 self.currentGPUFitImage = nil
                 self.histogram = nil
-                self.imagePixelSize = .zero
+                // keep previous imagePixelSize until the new texture arrives: zeroing it makes
+                // PhotoNSView treat geometry as invalid and clear manualRatio (fit reset).
                 self.isLoading = true
                 self.showLoadingBadge = true
                 self.statusText = ""
@@ -1295,7 +1296,8 @@ final class AppState: ObservableObject {
                 self.currentGPUImage = nil
                 self.currentGPUFitImage = nil
                 self.histogram = nil
-                self.imagePixelSize = .zero
+                // keep previous imagePixelSize until the new texture arrives: zeroing it makes
+                // PhotoNSView treat geometry as invalid and clear manualRatio (fit reset).
                 self.isLoading = true
                 self.showLoadingBadge = true
                 self.statusText = ""
