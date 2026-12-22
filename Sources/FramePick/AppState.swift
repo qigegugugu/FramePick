@@ -1642,9 +1642,14 @@ final class AppState: ObservableObject {
     private func startPrefetch() {
         prefetchTasks.forEach { $0.cancel() }
         prefetchTasks.removeAll()
-        // P2-1c: inactive/non-key app windows must not run adjacent fit/zoom prefetch.
-        // (Current display still loads through the select path.)
+        // P2-1c: inactive app windows must not run adjacent fit/zoom prefetch.
+        // P2-1e: conservative same-process multi-window guard — without a reliable
+        // window→AppState association, skip prefetch for ALL windows while more than
+        // one visible window exists (background windows definitely do not prefetch;
+        // key window also loses speculative prefetch as the safe tradeoff).
         guard NSApplication.shared.isActive else { return }
+        let visibleWindows = NSApplication.shared.windows.filter { $0.isVisible && !$0.isMiniaturized }
+        guard visibleWindows.count <= 1 else { return }
         guard !files.isEmpty else { return }
 
         let current = index
@@ -2092,6 +2097,7 @@ final class AppState: ObservableObject {
         fullPrefetchTask?.cancel()
         fullPrefetchTask = nil
         guard rawMode, !viewer.isFit, NSApplication.shared.isActive,
+              NSApplication.shared.windows.filter({ $0.isVisible && !$0.isMiniaturized }).count <= 1,
               AppConfigStore.shared.config.preferFinalNonBayer,
               ProcessInfo.processInfo.physicalMemory >= 16 * 1024 * 1024 * 1024,
               GPURawRenderer.shared.isAvailable,
