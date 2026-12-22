@@ -1629,8 +1629,10 @@ final class AppState: ObservableObject {
     /// Apple RAW texture instead of flashing a different camera-JPEG placeholder.
     /// Neighbors prefetch final Apple textures so stepping stays responsive.
     private func shouldDirectFinalNonBayer(_ url: URL) -> Bool {
+        // With Apple RAW as the default final color for all RAW, also show DNG's
+        // first fit frame directly from Apple RAW instead of an embedded-JPEG
+        // placeholder (prevents the Ricoh DNG color/sharpness jump at settle).
         AppConfigStore.shared.config.preferFinalNonBayer
-            && url.pathExtension.lowercased() != "dng"
             && !GPURawRenderer.shared.supports(url)
             && AppleRawRenderer.shared.supports(url)
     }
