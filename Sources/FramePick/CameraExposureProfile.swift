@@ -67,11 +67,11 @@ struct CameraExposureProfile: Equatable {
         gamma0: nil, gamma1: nil,
         gpuTone: GPUToneProfile(gain: 1.67, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0)
     )
-    static let gpuProfileTable: [String: CameraExposureProfile] = [
-        "canon|eos r": canonEOSR, "canon|eos r6": canonEOSR6,
-        "nikon|d70s": nikonD70s, "olympus|e-10": olympusE10,
-        "panasonic|dmc-lx7": panasonicLX7
-    ]
+    /// Gate 6A-3: all non-Sony single-sample mean-gain profiles are deprecated as
+    /// forced GPU calibrations (EOS R new sample still -18.7; modern Bayer -40..-50).
+    /// They now use the Apple RAW final path via GPURawRenderer.supports==false.
+    /// Sony baseline remains the only calibrated profile.
+    static let gpuProfileTable: [String: CameraExposureProfile] = [:]
 
     /// Non-standard/unsupported CFA: do not let bayer_filters_ok alone force GPU.
     /// FinePix S5000 is an old SuperCCD RAF, not a verified X-Trans sample; observed

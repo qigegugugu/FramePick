@@ -224,6 +224,7 @@ struct CompareOverlay: View {
                         .help("点击将 \(url.lastPathComponent) 设为当前照片；双指捏合/拖动可同步缩放平移")
                         .task(id: url.path) {
                             if images[url.path] == nil, let result = await state.compareImage(for: url) {
+                                guard !Task.isCancelled else { return }
                                 images[url.path] = result.image
                                 pixelSizes[url.path] = result.pixelSize
                             }

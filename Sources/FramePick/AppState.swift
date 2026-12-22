@@ -680,13 +680,22 @@ final class AppState: ObservableObject {
     /// Compare grid thumbnails use the same GPU RAW colour as the main view for ARW,
     /// and the normal full image for JPEGs.
     func compareImage(for url: URL) async -> (image: CGImage, pixelSize: CGSize)? {
+        let t0 = CFAbsoluteTimeGetCurrent()
         if RAWFormats.isRAW(url) {
-            if let gpu = await decode.gpuRawFit(for: url, priority: .userInitiated) { return (gpu.image, gpu.pixelSize) }
-            if let fast = await decode.fitPreview(for: url, priority: .userInitiated) { return (fast.image, fast.pixelSize) }
+            // P2-1: compare grid intentionally uses small embedded-JPEG previews for
+            // uncalibrated Bayer (gpuRawFit returns nil); do not decode Apple RAW/full per tile.
+            if let gpu = await decode.gpuRawFit(for: url, priority: .userInitiated) {
+                if TestHooks.env(.trace) == "1" { FileHandle.standardError.write("COMPARE_PANE_READY \(url.lastPathComponent) source=gpu ms=\(Int((CFAbsoluteTimeGetCurrent()-t0)*1000))\n".data(using:.utf8)!) }
+                return (gpu.image, gpu.pixelSize)
+            }
+            if let fast = await decode.fitPreview(for: url, priority: .userInitiated) {
+                if !Task.isCancelled, TestHooks.env(.trace) == "1" { FileHandle.standardError.write("COMPARE_PANE_READY \(url.lastPathComponent) source=preview ms=\(Int((CFAbsoluteTimeGetCurrent()-t0)*1000))\n".data(using:.utf8)!) }
+                return Task.isCancelled ? nil : (fast.image, fast.pixelSize)
+            }
             return nil
         }
         if let bundle = await decode.images(for: url, priority: .userInitiated) {
-            return (bundle.full, CGSize(width: bundle.full.width, height: bundle.full.height))
+            return Task.isCancelled ? nil : (bundle.full, CGSize(width: bundle.full.width, height: bundle.full.height))
         }
         return nil
     }
@@ -1630,9 +1639,25 @@ final class AppState: ObservableObject {
     /// cancelled on every selection (latest-wins). Fit view prefetches 2048px embedded
     /// previews; manual zoom prefetches full embedded JPEGs (both via ImageIO, 3 lanes).
     /// Half/full RAW is only decoded for the settled frame, never for neighbours.
+    /// Gate P2-1f: exclude NSPanel/popup/tooltip windows from the prefetch competition.
+    private var visibleMainWindowCount: Int {
+        NSApplication.shared.windows.filter {
+            PrefetchWindowPolicy.isMainWindow(isPanel: $0 is NSPanel, isVisible: $0.isVisible,
+                                               isMiniaturized: $0.isMiniaturized,
+                                               isTitled: $0.styleMask.contains(.titled))
+        }.count
+    }
+
     private func startPrefetch() {
         prefetchTasks.forEach { $0.cancel() }
         prefetchTasks.removeAll()
+        // P2-1c: inactive app windows must not run adjacent fit/zoom prefetch.
+        // P2-1e: conservative same-process multi-window guard — without a reliable
+        // window→AppState association, skip prefetch for ALL windows while more than
+        // one visible window exists (background windows definitely do not prefetch;
+        // key window also loses speculative prefetch as the safe tradeoff).
+        guard PrefetchWindowPolicy.shouldPrefetch(appActive: NSApplication.shared.isActive,
+                                                  mainWindowCount: visibleMainWindowCount) else { return }
         guard !files.isEmpty else { return }
 
         let current = index
@@ -1866,7 +1891,13 @@ final class AppState: ObservableObject {
                     return
                 }
                 let rawHalf = await self.decode.rawHalf(for: url, priority: .userInitiated)
-                guard let rawHalf = rawHalf, !Task.isCancelled, gen == self.selectionGeneration,
+                guard let rawHalf = rawHalf else {
+                    if !Task.isCancelled, gen == self.selectionGeneration, self.currentURL == url {
+                        self.markPreviewOnlyAfterRawFailure(url: url)
+                    }
+                    return
+                }
+                guard !Task.isCancelled, gen == self.selectionGeneration,
                       self.currentURL == url, self.rawMode else { return }
                 self.applyRawHalf(rawHalf, url: url)
             } else {
@@ -1886,7 +1917,13 @@ final class AppState: ObservableObject {
                 let raw = await Task.detached(priority: .userInitiated) {
                     DecodeService.decodeRawFull(url)
                 }.value
-                guard let raw = raw, !Task.isCancelled, gen == self.selectionGeneration,
+                guard let raw = raw else {
+                    if !Task.isCancelled, gen == self.selectionGeneration, self.currentURL == url {
+                        self.markPreviewOnlyAfterRawFailure(url: url)
+                    }
+                    return
+                }
+                guard !Task.isCancelled, gen == self.selectionGeneration,
                       self.currentURL == url, self.rawMode else { return }
                 self.applyFullRaw(raw, url: url)
             }
@@ -1896,12 +1933,22 @@ final class AppState: ObservableObject {
     /// Gate4D: for a nonstandard RAW with neither GPU nor Apple RAW, CPU LibRaw is a
     /// real fallback but must not be advertised as the normal "RAW 色彩" success path.
     private func cpuFallbackLabel(_ url: URL) -> String {
-        if let info = DecodeService.rawInspection(url),
-           CameraExposureProfile.isGPUBlocked(make: info.make, model: info.model),
-           !AppleRawRenderer.shared.supports(url) {
-            return "CPU 回退 · 非标准 RAW"
-        }
-        return "RAW 色彩"
+        guard let info = DecodeService.rawInspection(url) else { return "RAW 色彩" }
+        return RawFallbackStatus.cpuLabel(
+            calibrated: CameraExposureProfile.calibrated(forMake: info.make, model: info.model) != nil,
+            gpuBlocked: CameraExposureProfile.isGPUBlocked(make: info.make, model: info.model),
+            appleSupported: AppleRawRenderer.shared.supports(url)
+        )
+    }
+
+    /// Gate6B: Apple RAW failed and CPU also produced nothing: the embedded preview
+    /// is still on screen, but the status must not pretend a high-quality RAW succeeded.
+    private func markPreviewOnlyAfterRawFailure(url: URL) {
+        guard currentURL == url, !isRawApplied, currentGPUImage == nil, currentGPUFitImage == nil else { return }
+        isLoading = false
+        showLoadingBadge = false
+        let w = Int(imagePixelSize.width), h = Int(imagePixelSize.height)
+        statusText = RawFallbackStatus.previewOnlyLabel(width: w, height: h, appleSupported: AppleRawRenderer.shared.supports(url))
     }
 
     private func applyRawHalf(_ rawHalf: CGImage, url: URL) {
@@ -2057,7 +2104,9 @@ final class AppState: ObservableObject {
     private func scheduleIdleFullPrefetch() {
         fullPrefetchTask?.cancel()
         fullPrefetchTask = nil
-        guard rawMode, !viewer.isFit, AppConfigStore.shared.config.preferFinalNonBayer,
+        guard rawMode, !viewer.isFit, NSApplication.shared.isActive,
+              PrefetchWindowPolicy.shouldPrefetch(appActive: true, mainWindowCount: visibleMainWindowCount),
+              AppConfigStore.shared.config.preferFinalNonBayer,
               ProcessInfo.processInfo.physicalMemory >= 16 * 1024 * 1024 * 1024,
               GPURawRenderer.shared.isAvailable,
               let current = currentURL,
@@ -2087,6 +2136,11 @@ final class AppState: ObservableObject {
         guard rawMode, isRawApplied, let url = currentURL else { return }
         if rawFullURL == url { return }
         rawFullTask?.cancel()
+        // Gate P2-1f: large full render is on-demand; show a truthful status while it
+        // runs (only >50MP, so existing screenshot baselines/status text are unaffected).
+        if imagePixelSize.width * imagePixelSize.height > 50_000_000, !viewer.isFit {
+            statusText = "\(Int(imagePixelSize.width)) × \(Int(imagePixelSize.height)) · 正在生成 full"
+        }
         let gen = selectionGeneration
         let epoch = selectionEpoch
         rawFullTask = Task { [weak self] in

@@ -35,9 +35,9 @@ FramePick 把这件事做轻：
 ## 版本策略与当前版本
 
 - **GitHub Releases 只保留大版本**：`v1.0.0`（首个公开版，原 v0.40.0 构建）与 `v1.0.1`（已发布，内部构建 65）。中间的 v0.41–v0.42 迭代版本已合并清理，不再单独发布。
-- Gate 5D 本地收尾版本为 **`v1.0.2`，内部 `CFBundleVersion` 66**：外部版本末位 +1，避免与已发布的 v1.0.1 build 65 的 DMG 同名资产冲突（不覆盖 v1.0.1）。**本产物尚未上传/push。**
+- **当前发布版本：`v1.0.3`，内部 `CFBundleVersion` 67**（P1 泛用性与 P2-1 性能优化，2026-12-23）。DMG `dist/FramePick-1.0.3-arm64.dmg` SHA256 `51ea6597a7b24711ab9bbdef89bcb3c11881d7f182d2bae718ac1f2283bb17c8`。历史 Gate5D 的 v1.0.2 本地收尾未上传；不覆盖已发布 v1.0.1 build 65。
 - **v1.0.1 是已发布完整版**，包含自 v1.0.0 以来的全部改进：DxO PureRAW 原文件/副本交接、默认关闭的可选可信连拍分组（500 张/相似度 0.75）、界面设置持久化与恢复默认、GitHub 更新检查、RAF 高质量优先直出与相邻预取、Bayer 稳定 zoom 直出 full 与空闲 full 预取、放大切图跟随对焦点且不延迟跳动、对比模式按原图比例缩放/鼠标与双指平移修复、EV/对比按钮命中区与边界反馈、自动聚焦新建文件夹、常用快捷键与应用内快捷键说明（⌘/）。
-
+- 有明确用户价值的一组改动可以发 **1.0.x** 小版本；上传发布时默认在上次外部版本末位 +0.0.1（本次 v1.0.2 → v1.0.3），内部构建号随每次构建递增。
 ## 历史更新（v0.42.0，已并入 v1.0.1）
 
 
@@ -231,6 +231,38 @@ scripts/                 构建、回归、DMG 打包、性能检查
 docs/                    使用说明、开发说明、截图与历史记录
 LICENSES/                第三方许可
 ```
+
+## Gate 6A-3 Apple RAW 几何/性能/旧 profile 收尾
+
+- X-T4 fit/full pixelSize 统一为 Apple `CIRAWFilter.nativeSize` 的 6240×4160（修复 fit 6240×4168 的 8px 反推偏差；inspect 6246×4170 与 Apple 输出边界事实不改），iPhone flip=6 仍 3024×4032；对焦 transform 自动断言通过。
+- 所有非 Sony 单样本 mean-gain GPU profile 已停用（`gpuProfileTable` 清空），非 Sony Bayer 都走 Apple RAW 最终路径（旧 EOS R 新样本 -18.7，不再强制 GPU 已校准；Sony 基线保留）。
+- Apple RAW 512px 色调：OM-1 +4.2、Z6 +1.5、G9 -4.8、5D4 -13.7、GR3 -12.1、DJI -13.2、EOS R -2.0。Gate6B 更正：之前 M200/R6 Mark III “renderTexture nil”是测试 env 目录指错；正确目录 27/27 全部成功，补测色调见 Gate6B。
+- Apple RAW 性能：OM-1 zoom 370ms/full 633ms；S1M2 96MP (12000×8000) zoom 1617ms/full 9244ms；9 图对比/多窗口/全锁多窗口未测，记录后续建议不做本轮大改。
+- CPU fallback 仍是安全默认（非 Sony `no_auto_bright=0, bright=1.0`），与 Apple RAW 未统一；仅定位为不支持 Apple RAW 时的安全回退。
+- 详见 `docs/Gate6A-3-几何修复-Apple性能与旧profile决策.md`。
+
+## Gate 6A-2 未校准现代 Bayer 路由
+
+现代未校准 Bayer（如 OM-1、Canon M200/R6 Mark III、Nikon Z6、Panasonic G9/S1M2 等没有 GPU profile key 的型号）不再用偏暗的 neutral GPU 做最终图：`GPURawRenderer.supports=false`，沿用现有 preview-first → Apple RAW 高质量路径（Apple supports 已对这些样本 PASS；首屏预览仍快，最终/zoom 变慢，待 Gate6A-3 量化）。已校准 Sony/旧表型号继续 GPU；未新增单样本 gain，不宣称现代非 Sony 已校准。X-Trans 与 iPhone ProRAW 线性 DNG 走 Apple RAW；通用线性 DNG/portrait flip=5/非 JPEG 预览等仍 SKIP。详见 Gate6A-2 报告。
+
+## P2-1c 多窗口/预取收口
+
+- 非前台应用不做相邻 fit/zoom 预取（`startPrefetch` 的 active guard）；双窗口/三窗口总 RSS 实测从 920MB/1.21GB 降到约 **418MB/635MB**（单次 8s 采样），9 图 9/9 preview 完成 2.73s，RSS 约 573MB。内存峰归因首项为 IOSurface（vmmap 峰值 physical 710.8MB，IOSurface 602MB virtual）；精确分类/内存压力响应/96MP full 进度降级/LRU 引用计数测试仍未做，不能宣称全内存安全。96MP full 仍 ~9.24s、两窗口 full 公平性未测。详见 `docs/P2-1c-多窗口内存归因与active预取收口.md`。
+
+## Gate 6C P1 泛用性收官
+
+- 所有非 Sony Bayer 的旧单样本 GPU profile 已停用，现代/旧非 Sony Bayer 统一走 Apple RAW 最终路径（未逐型号校色；与相机 JPEG 亮度可能差约 -8~-17，5D4/GR3/DJI 已量化；首屏预览快、zoom/full 较慢）。Sony 原 GPU 基线保持。
+- X-Trans（X-T4/X-E5/X-T30 III）和 iPhone 12 Pro flip=6 ProRAW 线性 DNG 已量化 Apple RAW 方向/尺寸/512px 色调；通用线性 DNG、flip=5、非 JPEG/缺失预览、非标准 pitch、Canon 双像素仍 SKIP。
+- Apple RAW 失败+CPU失败时状态 `仅嵌入预览 · Apple RAW 不可用/高质量 RAW 不可用`；非 Sony CPU 回退状态 `CPU 回退 · 未校准`（仅纯映射单测，无 GUI 手工）；状态映射纯函数测试通过。
+- 性能：**9 图对比走嵌入 JPEG 预览，不每格 Apple RAW/full**；P2-1 在 6s 截图确认 9 格全部显示（此前“20s 只完成 3 张”是误把 3 条主图/预取 AppleRender 当日志进度）。RSS 峰约 734MB。96MP S1M2 full 9.24s、两窗口 RSS ~838MB 仍是限制；P2 建议：代理图/预取上限/纹理预算/按需 decode/helper 或 vendored（未做）。
+- 详见 `docs/Gate6C-P1泛用性收官-护栏-状态与性能.md`。
+
+## v1.0.3（build 67）发布要点
+
+- P1：旧非 Sony 单样本 mean-gain GPU profile 全部停用，非 Sony Bayer 统一 Apple RAW 最终（未逐型号校色；5D4/GR3/DJI 等可能比相机 JPEG 暗约 -8~-17）；Sony GPU 基线保持。X-Trans（X-T4/X-E5/X-T30 III）与 iPhone 12 Pro flip=6 ProRAW 线性 DNG 已量化 Apple RAW 方向/尺寸/512px 色调；通用线性 DNG/flip=5/非 JPEG/缺失预览/非标准 pitch/Canon 双像素仍 SKIP。
+- P2-1：9 图对比走嵌入 JPEG 预览（非 Apple RAW 最终色，最终色以主图/100% 为准）；按格 `COMPARE_PANE_READY` 观测；Apple RAW full 单并发 gate（`AppleFullDecodeGate`）；取消 stale epoch 释放 gate；GPU 预算 cap 与 active-app idle full 预取 guard；P2-1f 只统计 titled 主窗口并 >50MP full 状态 `正在生成 full`。
+- 已知限制：96MP S1M2 full ~9.24s；同进程双窗口 RSS/peak 未实测（独立进程预取 guard 后 ~418MB/双窗口、~635MB/三窗口，但同进程多窗口时保守禁用所有主窗口预取）；内存压力源未实现；command buffer 级 LRU 未验证（仅 ARC 保活测试/同步完成路径）；9 图/多窗口 UI 阻塞未精确测量；无真正干净 macOS 14 验证；无 Developer ID、ad-hoc 未公证；ExifTool 可选 LZMA/Brotli codec 已移除。
+- 详见 [Release Notes v1.0.3](docs/Release-Notes-v1.0.3.md) 与 P2-1 系列报告。
 
 ## Gate 5C 发布状态、隐私与日志
 

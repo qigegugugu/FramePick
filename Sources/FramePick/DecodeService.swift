@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import CoreGraphics
 import CoreImage
+import Metal
 import CLibRaw
 
 /// Lock-protected selection epoch shared synchronously with detached GPU tasks.
@@ -34,6 +35,21 @@ struct PreviewBundle {
 /// Fit-view-only preview used for fast culling: the embedded JPEG is decoded once
 /// straight to ~2048px (≈45–55ms for A1) instead of also decoding a 50MP full JPEG
 /// (≈80–90ms + 199MB) that the fit view cannot even display.
+/// P2-1: single-flight gate for Apple RAW full-resolution decodes (96MP = ~384MB RGBA).
+actor AppleFullDecodeGate {
+    static let shared = AppleFullDecodeGate()
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    func acquire() async {
+        if !busy { busy = true; return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+    func release() {
+        if waiters.isEmpty { busy = false }
+        else { waiters.removeFirst().resume() }
+    }
+}
+
 struct FastFitPreview {
     let image: CGImage
     let pixelSize: CGSize
@@ -189,7 +205,11 @@ actor DecodeService {
         rawHalfBudgetBytes = min(max(physical / 16, 512 * 1024 * 1024), 1536 * 1024 * 1024)
         fitPreviewBudgetBytes = min(max(physical / 16, 512 * 1024 * 1024), 1536 * 1024 * 1024)
         zoomPreviewBudgetBytes = min(max(physical / 16, 512 * 1024 * 1024), 1536 * 1024 * 1024)
-        gpuRawBudgetBytes = min(max(physical / 8, 1024 * 1024 * 1024), 2048 * 1024 * 1024)
+        var rawBudget = min(max(physical / 8, 1024 * 1024 * 1024), 2048 * 1024 * 1024)
+        if let rec = MTLCreateSystemDefaultDevice()?.recommendedMaxWorkingSetSize, rec > 0 {
+            rawBudget = min(rawBudget, max(256 * 1024 * 1024, Int(rec / 4)))
+        }
+        gpuRawBudgetBytes = rawBudget
         let envWorkers = TestHooks.env(.gpuWorkers).flatMap { Int($0) } ?? 3
         gpuTexConcurrency = max(1, min(6, envWorkers))
     }
@@ -395,13 +415,32 @@ actor DecodeService {
                 await self.releaseGpuSlot()
                 return nil
             }
+            let usesGPU = GPURawRenderer.shared.supports(url)
+            // P2-1: at most one Apple RAW full decode at a time (96MP full is ~384MB
+            // RGBA intermediate); zoom/fit still use the normal bounded gpu slot.
+            let isAppleFull = !usesGPU && maxPixel == nil
+            if isAppleFull {
+                await AppleFullDecodeGate.shared.acquire()
+                // A queued full request may have become stale while waiting; drop it
+                // before doing the expensive CIRAWFilter render, then release the gate.
+                if let epoch = epoch, !DecodeEpoch.shared.isCurrent(epoch) {
+                    await AppleFullDecodeGate.shared.release()
+                    await self.releaseGpuSlot()
+                    return nil
+                }
+            }
             let value: GPURawTexture?
-            if GPURawRenderer.shared.supports(url) {
+            if usesGPU {
                 value = GPURawRenderer.shared.renderTexture(url, maxPixel: maxPixel, cacheBayer: isMainPriority,
                                                              exposureEV: exposureEV, usmEnabled: usmEnabled, contrastGrade: contrastGrade)
             } else {
                 value = AppleRawRenderer.shared.renderTexture(url, maxPixel: maxPixel, exposureEV: exposureEV,
                                                               usmEnabled: usmEnabled, contrastGrade: contrastGrade)
+            }
+            if isAppleFull { await AppleFullDecodeGate.shared.release() }
+            if let epoch = epoch, !DecodeEpoch.shared.isCurrent(epoch) {
+                await self.releaseGpuSlot()
+                return nil
             }
             await self.finishGpuTex(key, value: value, started: started, maxPixel: maxPixel, url: url)
             return value

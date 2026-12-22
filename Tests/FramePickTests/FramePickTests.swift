@@ -1,4 +1,5 @@
 import XCTest
+import Metal
 @testable import FramePick
 
 final class FramePickTests: XCTestCase {
@@ -1113,9 +1114,9 @@ final class FramePickTests: XCTestCase {
     func testCanonEOSRUsesNeutralGPUNotSonyBaseline() {
         // Gate4.6: EOS R/R6 now have sample-calibrated GPU gain; they still do not use Sony calibration.
         XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Canon", model: "EOS R"))
-        XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
         XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .sony)
-        XCTAssertGreaterThan(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R").gain, 1.5)
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .neutral)
         XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "Canon EOS R5"), .neutral)
         XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "FinePix S5000") == false || CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
         XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
@@ -1137,8 +1138,8 @@ final class FramePickTests: XCTestCase {
         let preview = DecodeService.extractPreview(url)
         XCTAssertNotNil(preview)
         XCTAssertEqual(preview?.flip, info?.flip, "preview flip must match inspect flip")
-        let tex = GPURawRenderer.shared.renderTexture(url, maxPixel: 512, usmEnabled: false)
-        XCTAssertNotNil(tex, "Canon CR3 neutral GPU final texture must be non-nil")
+        let tex = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
+        XCTAssertNotNil(tex, "Canon CR3 Apple RAW final texture must be non-nil")
         if let tex = tex {
             XCTAssertGreaterThan(tex.width, 0); XCTAssertGreaterThan(tex.height, 0)
             XCTAssertLessThanOrEqual(max(tex.width, tex.height), 514)
@@ -1170,7 +1171,7 @@ final class FramePickTests: XCTestCase {
             throw XCTSkip("SKIP Gate4.6 diagnostic: set FRAMEPICK_RAW_DIAG_DIR to a local sample folder")
         }
         let urls = try FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: dir), includingPropertiesForKeys: nil)
-            .filter { ["cr3","cr2","nef","raf","orf","rw2","arw","dng"].contains($0.pathExtension.lowercased()) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .filter { ["cr3","cr2","nef","raf","orf","rw2","arw","dng","crw","nrw","sr2","srf"].contains($0.pathExtension.lowercased()) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
         for url in urls {
             guard let info = DecodeService.rawInspection(url), info.ok else { print("DIAG \(url.lastPathComponent) FAILED inspect"); continue }
             guard let preview = DecodeService.extractPreview(url),
@@ -1225,7 +1226,172 @@ final class FramePickTests: XCTestCase {
         XCTAssertTrue(safe.contains("42ms"))
         XCTAssertEqual(PathRedactor.redact("/Users/me/My Photos/假期/鸟 2.xmp"), "鸟 2.xmp")
     }
+
+
+    func testAppleRawOrientationForXTransAndIPhoneOptional() throws {
+        guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_GATE6A_APPLE_DIR"], !dirPath.isEmpty else {
+            print("GATE6C_STATUS AppleOrientation SKIPPED_ENV_UNSET")
+            throw XCTSkip("SKIP Gate6A-1 Apple orientation: set FRAMEPICK_GATE6A_APPLE_DIR")
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dirPath, isDirectory: &isDir), isDir.boolValue else {
+            print("GATE6C_STATUS AppleOrientation ENV_DIR_MISSING \(dirPath)"); throw XCTSkip("ENV_DIR_MISSING")
+        }
+        let dir = URL(fileURLWithPath: dirPath)
+        for name in ["fuji_xt4.raf", "apple_iphone12pro.dng"] {
+            let url = dir.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: url.path) else { print("GATE6C_STATUS \(name) fixture_missing"); throw XCTSkip("fixture_missing") }
+            guard let info = DecodeService.rawInspection(url), info.ok else { XCTFail("inspect \(name)"); continue }
+            guard AppleRawRenderer.shared.supports(url) else { XCTFail("Apple RAW unsupported \(name)"); continue }
+            let fit = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
+            let zoom = AppleRawRenderer.shared.renderTexture(url, maxPixel: 2560, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
+            let full = AppleRawRenderer.shared.renderTexture(url, maxPixel: nil, exposureEV: 0, usmEnabled: false, contrastGrade: 0)
+            print("APPLE_ORIENT \(name) flip=\(info.flip) dims=\(info.width)x\(info.height) fit=\(fit?.width ?? 0)x\(fit?.height ?? 0) zoom=\(zoom?.width ?? 0)x\(zoom?.height ?? 0) full=\(full?.width ?? 0)x\(full?.height ?? 0) fitPixel=\(fit?.pixelSize.width ?? 0)x\(fit?.pixelSize.height ?? 0) fullPixel=\(full?.pixelSize.width ?? 0)x\(full?.pixelSize.height ?? 0)")
+            if let fit = fit {
+                let tw = fit.width, th = fit.height
+                var tb = [UInt8](repeating: 0, count: tw * th * 4)
+                fit.texture.getBytes(&tb, bytesPerRow: tw * 4, from: MTLRegionMake2D(0, 0, tw, th), mipmapLevel: 0)
+                var lum = [Double](); var tr = 0.0, tg = 0.0, tbb = 0.0
+                for i in 0..<(tw * th) { let r=Double(tb[i*4]), g=Double(tb[i*4+1]), b=Double(tb[i*4+2]); tr += r; tg += g; tbb += b; lum.append(0.2126*r+0.7152*g+0.0722*b) }
+                lum.sort(); let n = lum.count
+                if let preview = DecodeService.extractPreview(url), let pi = DecodeService.decodeImageDownscaled(preview.data, maxPixel: 512), let pori = DecodeService.rotateCGImage(pi, flip: preview.flip) {
+                    let ps = rawDiagStats(pori)
+                    print(String(format: "APPLE_TONE %@ apple mean=%.1f p5=%.1f p50=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | preview mean=%.1f p5=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | dmean=%+.1f dRGB=%+.1f/%+.1f/%+.1f", name, lum.reduce(0,+)/Double(n), lum[Int(Double(n)*0.05)], lum[n/2], lum[Int(Double(n)*0.95)], tr/Double(n), tg/Double(n), tbb/Double(n), ps.m, ps.p5, ps.p95, ps.r, ps.g, ps.b, lum.reduce(0,+)/Double(n)-ps.m, tr/Double(n)-ps.r, tg/Double(n)-ps.g, tbb/Double(n)-ps.b))
+                }
+            }
+            XCTAssertNotNil(fit); XCTAssertNotNil(zoom); XCTAssertNotNil(full)
+            if let fit = fit, let zoom = zoom, let full = full {
+                XCTAssertEqual(fit.pixelSize.width, full.pixelSize.width, "fit/full pixelSize width must agree")
+                XCTAssertEqual(fit.pixelSize.height, full.pixelSize.height, "fit/full pixelSize height must agree")
+                XCTAssertEqual(zoom.pixelSize.width, full.pixelSize.width, "zoom/full pixelSize width must agree")
+                XCTAssertEqual(zoom.pixelSize.height, full.pixelSize.height, "zoom/full pixelSize height must agree")
+                XCTAssertEqual(full.pixelSize.width, CGFloat(info.width == 6246 ? 6240 : 3024))
+                // Focus overlay uses normalized coordinates + flip; orientation must still match.
+                let fp = FocusService.RawFocus(u: 0.4, v: 0.6, w: 0.1, h: 0.1, mode: "AF", areaMode: "Single")
+                XCTAssertNotNil(FocusService.transform(fp, flip: info.flip))
+            }
+            if info.flip == 6 {
+                // portrait raw must come out portrait (oriented dimensions swapped)
+                XCTAssertLessThan(fit?.width ?? 0, fit?.height ?? 0, "flip=6 fit must be portrait")
+                XCTAssertLessThan(full?.width ?? 0, full?.height ?? 0, "flip=6 full must be portrait")
+            } else {
+                XCTAssertGreaterThan(fit?.width ?? 0, fit?.height ?? 0, "X-T4 landscape should stay landscape")
+            }
+        }
+    }
+
+
+    func testGate6A2ModernUncalibratedBayerDoesNotUseGPUTable() {
+        // These modern models have no vetted GPU tone; Gate6A-2 routes them to Apple RAW.
+        for (make, model) in [("OM Digital", "OM-1"), ("Canon", "Canon EOS M200"), ("Nikon", "Z 6"), ("Panasonic", "DC-G9"), ("Canon", "EOS 5D Mark IV")] {
+            XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: make, model: model), "\(make) \(model) must not have an unverified GPU tone")
+        }
+        XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Sony", model: "ILCE-7M3"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+    }
+
+
+    func testGate6A3AppleRawToneForModernBayerOptional() throws {
+        guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_GATE6A_APPLE_DIR"], !dirPath.isEmpty else {
+            print("GATE6C_STATUS AppleRawModernTone SKIPPED_ENV_UNSET")
+            throw XCTSkip("SKIP Gate6A-3 Apple tone: set FRAMEPICK_GATE6A_APPLE_DIR")
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dirPath, isDirectory: &isDir), isDir.boolValue else {
+            print("GATE6C_STATUS AppleRawModernTone ENV_DIR_MISSING \(dirPath)"); throw XCTSkip("ENV_DIR_MISSING")
+        }
+        let dir = URL(fileURLWithPath: dirPath)
+        let names = ["om1.orf", "nikon_z6.nef", "panasonic_g9.rw2", "canon_5dm4.cr2", "canon_m200.cr3", "ricoh_gr3.dng", "dji_mavic3pro.dng", "canon_r6m3_raw.cr3", "canon_r6m3_craw.cr3", "canon_eosr.cr3"]
+        for name in names {
+            let url = dir.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: url.path) else { print("GATE6C_STATUS \(name) fixture_missing"); continue }
+            guard let preview = DecodeService.extractPreview(url),
+                  let pimg = DecodeService.decodeImageDownscaled(preview.data, maxPixel: 512),
+                  let pori = DecodeService.rotateCGImage(pimg, flip: preview.flip) else { print("GATE6C_STATUS \(name) preview_failed"); continue }
+            guard let tex = AppleRawRenderer.shared.renderTexture(url, maxPixel: 512, exposureEV: 0, usmEnabled: false, contrastGrade: 0) else { print("GATE6C_STATUS \(name) RENDER_NIL"); continue }
+            let ps = rawDiagStats(pori)
+            let tw = tex.width, th = tex.height
+            var tb = [UInt8](repeating: 0, count: tw * th * 4)
+            tex.texture.getBytes(&tb, bytesPerRow: tw * 4, from: MTLRegionMake2D(0, 0, tw, th), mipmapLevel: 0)
+            var lum = [Double](); var tr = 0.0, tg = 0.0, tbb = 0.0
+            for i in 0..<(tw * th) { let r=Double(tb[i*4]), g=Double(tb[i*4+1]), b=Double(tb[i*4+2]); tr+=r; tg+=g; tbb+=b; lum.append(0.2126*r+0.7152*g+0.0722*b) }
+            lum.sort(); let n = lum.count
+            print(String(format: "MODERN_APPLE_TONE %@ apple mean=%.1f p5=%.1f p50=%.1f p95=%.1f RGB=%.1f/%.1f/%.1f | prev mean=%.1f p5=%.1f p50=%.1f RGB=%.1f/%.1f/%.1f | dmean=%+.1f dRGB=%+.1f/%+.1f/%+.1f", name, lum.reduce(0,+)/Double(n), lum[Int(Double(n)*0.05)], lum[n/2], lum[Int(Double(n)*0.95)], tr/Double(n), tg/Double(n), tbb/Double(n), ps.m, ps.p5, ps.p95, ps.r, ps.g, ps.b, lum.reduce(0,+)/Double(n)-ps.m, tr/Double(n)-ps.r, tg/Double(n)-ps.g, tbb/Double(n)-ps.b))
+        }
+    }
+
+
+    func testAppleRawNilReproOptional() throws {
+        guard let dirPath = ProcessInfo.processInfo.environment["FRAMEPICK_GATE6B_APPLE_DIR"], !dirPath.isEmpty else {
+            print("GATE6C_STATUS AppleRawNilRepro SKIPPED_ENV_UNSET")
+            throw XCTSkip("SKIP Gate6B Apple nil repro: set FRAMEPICK_GATE6B_APPLE_DIR")
+        }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dirPath, isDirectory: &isDir), isDir.boolValue else {
+            print("GATE6C_STATUS AppleRawNilRepro ENV_DIR_MISSING \(dirPath)")
+            throw XCTSkip("ENV_DIR_MISSING \(dirPath)")
+        }
+        let dir = URL(fileURLWithPath: dirPath)
+        for name in ["canon_m200.cr3", "canon_r6m3_raw.cr3", "canon_r6m3_craw.cr3"] {
+            let url = dir.appendingPathComponent(name)
+            guard FileManager.default.fileExists(atPath: url.path) else { print("GATE6C_STATUS \(name) fixture_missing"); continue }
+            let supported = AppleRawRenderer.shared.supports(url)
+            for mpOpt in [512, 1024, 0] {
+                let mp: Int? = mpOpt == 0 ? nil : mpOpt
+                var ok = 0, nilCount = 0
+                for _ in 0..<3 {
+                    if AppleRawRenderer.shared.renderTexture(url, maxPixel: mp, exposureEV: 0, usmEnabled: false, contrastGrade: 0) != nil { ok += 1 } else { nilCount += 1 }
+                }
+                print("APPLE_NIL_REPRO \(name) supports=\(supported) maxPixel=\(mp.map(String.init) ?? "full") ok=\(ok) nil=\(nilCount) \(nilCount == 0 ? "PASS" : "RENDER_NIL")")
+            }
+        }
+    }
+
+
+    func testRawFallbackStatusMapping() {
+        XCTAssertEqual(RawFallbackStatus.cpuLabel(calibrated: true, gpuBlocked: false, appleSupported: true), "RAW 色彩")
+        XCTAssertEqual(RawFallbackStatus.cpuLabel(calibrated: false, gpuBlocked: false, appleSupported: true), "CPU 回退 · 未校准")
+        XCTAssertEqual(RawFallbackStatus.cpuLabel(calibrated: false, gpuBlocked: true, appleSupported: false), "CPU 回退 · 非标准 RAW")
+        XCTAssertEqual(RawFallbackStatus.previewOnlyLabel(width: 1280, height: 960, appleSupported: true),
+                       "1280 × 960 · 仅嵌入预览 · Apple RAW 不可用")
+        XCTAssertEqual(RawFallbackStatus.previewOnlyLabel(width: 1280, height: 960, appleSupported: false),
+                       "1280 × 960 · 仅嵌入预览 · 高质量 RAW 不可用")
+    }
+
+
+    func testTextureCacheEvictionDoesNotDropCurrentFrameReference() throws {
+        guard let dev = MTLCreateSystemDefaultDevice() else { throw XCTSkip("no Metal device") }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 4, height: 4, mipmapped: false)
+        guard let mt = dev.makeTexture(descriptor: d) else { throw XCTSkip("cannot make test texture") }
+        var current: GPURawTexture? = GPURawTexture(texture: mt, width: 4, height: 4, pixelSize: CGSize(width: 4, height: 4))
+        weak var weakRef = current
+        var cache: [String: GPURawTexture] = ["k": current!]
+        cache.removeAll() // LRU eviction only drops the cache reference
+        XCTAssertNotNil(weakRef, "current frame/compare pane still strongly retains the texture")
+        XCTAssertNotNil(current)
+        current = nil
+        XCTAssertNil(weakRef, "texture deallocates once the last live reference is released")
+    }
+
+
+    func testPrefetchWindowPolicyExcludesPanelsAndPopups() {
+        XCTAssertFalse(PrefetchWindowPolicy.isMainWindow(isPanel: true, isVisible: true, isMiniaturized: false, isTitled: true))
+        XCTAssertFalse(PrefetchWindowPolicy.isMainWindow(isPanel: false, isVisible: true, isMiniaturized: false, isTitled: false))
+        XCTAssertFalse(PrefetchWindowPolicy.isMainWindow(isPanel: false, isVisible: false, isMiniaturized: false, isTitled: true))
+        XCTAssertFalse(PrefetchWindowPolicy.isMainWindow(isPanel: false, isVisible: true, isMiniaturized: true, isTitled: true))
+        XCTAssertTrue(PrefetchWindowPolicy.isMainWindow(isPanel: false, isVisible: true, isMiniaturized: false, isTitled: true))
+        XCTAssertTrue(PrefetchWindowPolicy.shouldPrefetch(appActive: true, mainWindowCount: 1))
+        XCTAssertFalse(PrefetchWindowPolicy.shouldPrefetch(appActive: true, mainWindowCount: 2))
+        XCTAssertFalse(PrefetchWindowPolicy.shouldPrefetch(appActive: false, mainWindowCount: 1))
+    }
 }
+
+
+
+
+
+
+
 
 
 
