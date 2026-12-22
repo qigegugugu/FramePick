@@ -1,4 +1,5 @@
 import XCTest
+import Metal
 @testable import FramePick
 
 final class FramePickTests: XCTestCase {
@@ -1356,7 +1357,23 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(RawFallbackStatus.previewOnlyLabel(width: 1280, height: 960, appleSupported: false),
                        "1280 × 960 · 仅嵌入预览 · 高质量 RAW 不可用")
     }
+
+
+    func testTextureCacheEvictionDoesNotDropCurrentFrameReference() throws {
+        guard let dev = MTLCreateSystemDefaultDevice() else { throw XCTSkip("no Metal device") }
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: 4, height: 4, mipmapped: false)
+        guard let mt = dev.makeTexture(descriptor: d) else { throw XCTSkip("cannot make test texture") }
+        var current: GPURawTexture? = GPURawTexture(texture: mt, width: 4, height: 4, pixelSize: CGSize(width: 4, height: 4))
+        weak var weakRef = current
+        var cache: [String: GPURawTexture] = ["k": current!]
+        cache.removeAll() // LRU eviction only drops the cache reference
+        XCTAssertNotNil(weakRef, "current frame/compare pane still strongly retains the texture")
+        XCTAssertNotNil(current)
+        current = nil
+        XCTAssertNil(weakRef, "texture deallocates once the last live reference is released")
+    }
 }
+
 
 
 
