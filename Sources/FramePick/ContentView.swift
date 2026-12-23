@@ -284,7 +284,8 @@ struct ContentView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 6) {
-                    ForEach(Array(state.files.enumerated()), id: \.offset) { offset, url in
+                    ForEach(state.files.indices, id: \.self) { offset in
+                        let url = state.files[offset]
                         FilmstripThumbnail(
                             url: url,
                             rating: marks.rating(for: url),
