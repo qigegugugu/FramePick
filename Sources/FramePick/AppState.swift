@@ -1254,61 +1254,10 @@ final class AppState: ObservableObject {
             let cachedFocus = await self.focusService.cachedFocus(for: url, flip: cachedFlip)
             guard gen == self.selectionGeneration, !Task.isCancelled else { return }
             self.focusPoint = cachedFocus
-            if useFastFit && rawMode && self.shouldDirectFinalNonBayer(url) {
-                // FRV-like: no visually different embedded JPEG placeholder for RAF.
-                // Wait for the final Apple RAW texture (cached/prefetched = instant;
-                // uncached usually ~0.3–0.8s), showing a neutral loading indicator.
-                self.index = newIndex
-                self.selectionID += 1
-                self.loadExif(for: url, gen: gen)
-                self.currentImage = nil
-                self.currentFitImage = nil
-                self.currentGPUImage = nil
-                self.currentGPUFitImage = nil
-                self.histogram = nil
-                self.imagePixelSize = .zero
-                self.isLoading = true
-                self.showLoadingBadge = true
-                self.statusText = ""
-                self.isRawApplied = false
-                self.rawFullURL = nil
-                let epoch = self.selectionEpoch
-                if let gpu = await self.decode.gpuTextureFit(for: url, priority: .userInitiated,
-                                                              exposureEV: Float(self.exposureEV),
-                                                              usmEnabled: self.usmEnabled,
-                                                              contrastGrade: self.contrastGrade, epoch: epoch) {
-                    guard gen == self.selectionGeneration, !Task.isCancelled else { return }
-                    self.applyFitGPUTexture(gpu, url: url, apple: true)
-                    return
-                }
-            }
-            if useZoomPreview && rawMode && !self.fastPreviewActive && self.shouldDirectFinalNonBayer(url) {
-                // Quality-first zoom: show the final 2560px Apple RAW directly instead of
-                // a full-resolution embedded JPEG, then let full RAW settle in background.
-                self.index = newIndex
-                self.selectionID += 1
-                self.loadExif(for: url, gen: gen)
-                self.currentImage = nil
-                self.currentFitImage = nil
-                self.currentGPUImage = nil
-                self.currentGPUFitImage = nil
-                self.histogram = nil
-                self.imagePixelSize = .zero
-                self.isLoading = true
-                self.showLoadingBadge = true
-                self.statusText = ""
-                self.isRawApplied = false
-                self.rawFullURL = nil
-                let epoch = self.selectionEpoch
-                if let gpu = await self.decode.gpuTextureZoom(for: url, priority: .userInitiated,
-                                                               exposureEV: Float(self.exposureEV),
-                                                               usmEnabled: self.usmEnabled,
-                                                               contrastGrade: self.contrastGrade, epoch: epoch) {
-                    guard gen == self.selectionGeneration, !Task.isCancelled else { return }
-                    self.applyZoomGPUTexture(gpu, url: url)
-                    return
-                }
-            }
+            // Apple RAW default: use the fast embedded preview first for every selection
+            // (fit and zoom). The settled Apple fit/zoom/full is then applied by
+            // scheduleRawSettle and crossfaded over 160ms by PhotoNSView. Do NOT wait on
+            // Apple RAW before first paint: that caused the "读取中" flash / slow switching.
             if useGpuRaw {
                 // FRV-like settled zoom: for a single/calm zoom step, request the final
                 // full GPU texture directly (A1 8660×5784 measured ~109ms) rather than
@@ -1629,8 +1578,10 @@ final class AppState: ObservableObject {
     /// Apple RAW texture instead of flashing a different camera-JPEG placeholder.
     /// Neighbors prefetch final Apple textures so stepping stays responsive.
     private func shouldDirectFinalNonBayer(_ url: URL) -> Bool {
+        // With Apple RAW as the default final color for all RAW, also show DNG's
+        // first fit frame directly from Apple RAW instead of an embedded-JPEG
+        // placeholder (prevents the Ricoh DNG color/sharpness jump at settle).
         AppConfigStore.shared.config.preferFinalNonBayer
-            && url.pathExtension.lowercased() != "dng"
             && !GPURawRenderer.shared.supports(url)
             && AppleRawRenderer.shared.supports(url)
     }
@@ -2013,7 +1964,8 @@ final class AppState: ObservableObject {
         statusText = "\(w) × \(h) · RAW 色彩 · Apple RAW"
         timingLog("apple zoom final \(url.lastPathComponent) \(Int((CFAbsoluteTimeGetCurrent() - selectionStartedAt) * 1000))ms \(w)x\(h)")
         startPrefetch()
-        scheduleRawSettle(gen: selectionGeneration, url: url, delayMs: 260)
+        // Phase 3: wait for zoom to settle before issuing Apple full (was 260ms).
+        scheduleRawSettle(gen: selectionGeneration, url: url, delayMs: 380)
     }
 
     /// Final fit frame for non-Bayer RAW, decoded by Apple Core Image RAW in the

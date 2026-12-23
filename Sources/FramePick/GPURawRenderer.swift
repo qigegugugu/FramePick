@@ -112,6 +112,12 @@ final class GPURawRenderer: @unchecked Sendable {
     /// the CPU LibRaw / embedded-preview fallback. Cached per path.
     func supports(_ url: URL) -> Bool {
         guard let info = DecodeService.rawInspection(url), info.supportsGPU else { return false }
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
+        // Diagnostics-only: allow neutral GPU measurement of unprofiled Bayer brands.
+        if TestHooks.env(.gpuNeutral) == "1" { return true }
+#endif
+        // Default: LibRaw GPU only where a verified profile exists (currently Sony).
+        if CameraExposureProfile.usesAppleRAWDefault { return false }
         if CameraExposureProfile.isGPUBlocked(make: info.make, model: info.model) {
             CameraExposureProfile.noteUncalibratedOnce(make: info.make, model: info.model)
             return false

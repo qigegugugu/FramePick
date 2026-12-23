@@ -35,7 +35,9 @@ FramePick 把这件事做轻：
 ## 版本策略与当前版本
 
 - **GitHub Releases 只保留大版本**：`v1.0.0`（首个公开版，原 v0.40.0 构建）与 `v1.0.1`（已发布，内部构建 65）。中间的 v0.41–v0.42 迭代版本已合并清理，不再单独发布。
-- **当前发布版本：`v1.0.2`，内部 `CFBundleVersion` 66**（含 P1 泛用性与 P2-1 性能/内存优化，2026-12-23 上传；用户指定版本为 1.0.2）。DMG `dist/FramePick-1.0.2-arm64.dmg` SHA256 `7f91da815e8029af016f03cb1a720361367825d480a2705e64a2085a70deb8`。历史 Gate5D 的 1.0.2 本地收尾从未上传，本次为真正 1.0.2 发布；不覆盖已发布 v1.0.1 build 65。
+- **当前发布版本：`v1.0.3`，内部 `CFBundleVersion` 67**（2026-12-23；LibRaw GPU 默认、品牌/机型标定、缩放切图/跟焦修复、硬切）。DMG `dist/FramePick-1.0.3-arm64.dmg`，SHA256 `6f111291089ae0d41b76f099e3b2799436d2a1d70f2da2942ec1affbbfba7648`。
+- **上一发布版本：`v1.0.2`，内部 `CFBundleVersion` 66**（P1 泛用性与 P2-1 性能/内存优化，2026-12-23）。DMG SHA256 `7f91da815e8029af016f03cb1a720361367825d480a2705e64a2085a70deb8`。
+- **开发记录（2026-12-23）**：见 [开发历史-2026-12-23](docs/开发历史-2026-12-23.md)。
 - **v1.0.1 是已发布完整版**，包含自 v1.0.0 以来的全部改进：DxO PureRAW 原文件/副本交接、默认关闭的可选可信连拍分组（500 张/相似度 0.75）、界面设置持久化与恢复默认、GitHub 更新检查、RAF 高质量优先直出与相邻预取、Bayer 稳定 zoom 直出 full 与空闲 full 预取、放大切图跟随对焦点且不延迟跳动、对比模式按原图比例缩放/鼠标与双指平移修复、EV/对比按钮命中区与边界反馈、自动聚焦新建文件夹、常用快捷键与应用内快捷键说明（⌘/）。
 - 有明确用户价值的一组改动可以发 **1.0.x** 小版本；上传发布时默认在上次外部版本末位 +0.0.1（本次按用户指定为 v1.0.2，不递增外部版本），内部构建号随每次构建递增。
 ## 历史更新（v0.42.0，已并入 v1.0.1）
@@ -256,6 +258,15 @@ LICENSES/                第三方许可
 - Apple RAW 失败+CPU失败时状态 `仅嵌入预览 · Apple RAW 不可用/高质量 RAW 不可用`；非 Sony CPU 回退状态 `CPU 回退 · 未校准`（仅纯映射单测，无 GUI 手工）；状态映射纯函数测试通过。
 - 性能：**9 图对比走嵌入 JPEG 预览，不每格 Apple RAW/full**；P2-1 在 6s 截图确认 9 格全部显示（此前“20s 只完成 3 张”是误把 3 条主图/预取 AppleRender 当日志进度）。RSS 峰约 734MB。96MP S1M2 full 9.24s、两窗口 RSS ~838MB 仍是限制；P2 建议：代理图/预取上限/纹理预算/按需 decode/helper 或 vendored（未做）。
 - 详见 `docs/Gate6C-P1泛用性收官-护栏-状态与性能.md`。
+
+## v1.0.3（build 67）发布要点
+
+- 默认回到 **LibRaw GPU**（Sony 原基线；其他品牌新增品牌默认 + 机型覆盖的亮度/gain 标定），Apple RAW 继续作为 Fuji X-Trans / iPhone DNG / GPU 不支持等机型的 fallback。
+- 修复放大后切图回 fit、followFocus 被空白 loading 帧提前消费、缩放状态切图要等 Apple RAW 导致“读取中”等问题。
+- 预览优先切图：先显示嵌入预览，停稳后硬切最终 RAW；**无 crossfade**（按用户偏好移除渐变）。
+- Apple RAW fallback 路径去掉固定 saturation 1.08；direct Metal 渲染优化与上下颠倒修复。
+- cache key 补 mtime/size/nativeSize/orientation/maxPixel/colorSpace；新增 focus anchor 几何与 cache key 单测。
+- 详见 [Release Notes v1.0.3](docs/Release-Notes-v1.0.3.md)。
 
 ## v1.0.2（build 66）发布要点
 

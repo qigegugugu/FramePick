@@ -95,7 +95,10 @@ final class AppleRawRenderer: @unchecked Sendable {
         }
         if let f = CIFilter(name: "CIColorControls") {
             f.setValue(img, forKey: kCIInputImageKey)
-            f.setValue(1.08, forKey: kCIInputSaturationKey)
+            // Faithful RAW default: no artistic saturation boost. (1.08 was an
+            // unrelated Sony-derived look applied to every Apple RAW; removed after
+            // the Ricoh DNG preview→Apple RAW saturation jump investigation.)
+            f.setValue(1.0, forKey: kCIInputSaturationKey)
             let contrast = max(0.6, min(1.6, 1.0 + Float(contrastGrade) * 0.05))
             f.setValue(contrast, forKey: kCIInputContrastKey)
             if let o = f.outputImage { img = o }
@@ -112,21 +115,23 @@ final class AppleRawRenderer: @unchecked Sendable {
         let outW = Int(rect.width), outH = Int(rect.height)
         let cs = CGColorSpace(name: CGColorSpace.sRGB)!
         let translated = img.transformed(by: CGAffineTransform(translationX: -img.extent.minX, y: -img.extent.minY))
-        var bytes = [UInt8](repeating: 0, count: outW * outH * 4)
-        bytes.withUnsafeMutableBytes { raw in
-            guard let base = raw.baseAddress else { return }
-            context.render(translated, toBitmap: base, rowBytes: outW * 4,
-                           bounds: CGRect(x: 0, y: 0, width: outW, height: outH),
-                           format: .RGBA8, colorSpace: cs)
-        }
+        // P2-1d: render Core Image directly into the Metal texture instead of a CPU
+        // RGBA byte array + MTLTexture.replace (96MP: ~384MB temporary buffer removed).
         let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: outW, height: outH, mipmapped: false)
         desc.usage = [.shaderRead, .shaderWrite]
         desc.storageMode = .shared
-        guard let tex = device.makeTexture(descriptor: desc) else { return nil }
-        bytes.withUnsafeBytes { p in
-            guard let base = p.baseAddress else { return }
-            tex.replace(region: MTLRegionMake2D(0, 0, outW, outH), mipmapLevel: 0, withBytes: base, bytesPerRow: outW * 4)
-        }
+        guard let tex = device.makeTexture(descriptor: desc), let cb = device.makeCommandQueue()?.makeCommandBuffer() else { return nil }
+        // CIContext.render(to: MTLTexture) writes with Metal's bottom-left texture origin,
+        // while the Metal presenter samples uv with a top-left origin. Flip vertically
+        // in Core Image coordinates before the direct texture render (the earlier
+        // toBitmap + MTLTexture.replace path implicitly produced top-down rows).
+        let flipped = translated.transformed(by: CGAffineTransform(scaleX: 1, y: -1))
+            .transformed(by: CGAffineTransform(translationX: 0, y: CGFloat(outH)))
+        context.render(flipped, to: tex, commandBuffer: cb,
+                       bounds: CGRect(x: 0, y: 0, width: outW, height: outH), colorSpace: cs)
+        cb.commit()
+        cb.waitUntilCompleted()
+        if cb.status == .error { return nil }
         let hist = GPURawRenderer.shared.histogram(for: tex)
         if timing {
             let ms = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)

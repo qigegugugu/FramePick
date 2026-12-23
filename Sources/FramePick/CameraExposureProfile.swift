@@ -67,11 +67,52 @@ struct CameraExposureProfile: Equatable {
         gamma0: nil, gamma1: nil,
         gpuTone: GPUToneProfile(gain: 1.67, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0)
     )
-    /// Gate 6A-3: all non-Sony single-sample mean-gain profiles are deprecated as
-    /// forced GPU calibrations (EOS R new sample still -18.7; modern Bayer -40..-50).
-    /// They now use the Apple RAW final path via GPURawRenderer.supports==false.
-    /// Sony baseline remains the only calibrated profile.
-    static let gpuProfileTable: [String: CameraExposureProfile] = [:]
+    // MARK: Brand-default + model-override GPU tone calibration (2026-12-23)
+    // Derived from neutral GPU vs embedded JPEG 512px mean measurements on local
+    // samples (see /tmp/brand-neutral-diag2.txt). Adobe Standard is also model-based;
+    // brand defaults are the coarse fallback, model entries override where a real
+    // sample existed. Only brands represented here are allowed onto the GPU path.
+    static let gpuBrandTones: [String: GPUToneProfile] = [
+        "canon": GPUToneProfile(gain: 1.41, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "nikon": GPUToneProfile(gain: 1.41, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "panasonic": GPUToneProfile(gain: 1.24, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "om digital": GPUToneProfile(gain: 1.42, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "dji": GPUToneProfile(gain: 1.20, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "ricoh": GPUToneProfile(gain: 1.21, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+    ]
+
+    static let gpuModelTones: [String: GPUToneProfile] = [
+        "canon|eos 5d mark iv": GPUToneProfile(gain: 1.72, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "canon|eos d60": GPUToneProfile(gain: 1.10, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "canon|eos r": GPUToneProfile(gain: 1.56, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "canon|eos m200": GPUToneProfile(gain: 1.66, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "canon|eos r6 mark iii": GPUToneProfile(gain: 1.20, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "nikon|coolpix p1000": GPUToneProfile(gain: 1.05, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "nikon|z 6": GPUToneProfile(gain: 1.48, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "nikon|z fc": GPUToneProfile(gain: 1.41, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "panasonic|dc-g9": GPUToneProfile(gain: 1.62, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "panasonic|dc-gh7": GPUToneProfile(gain: 1.28, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "panasonic|dc-s1m2": GPUToneProfile(gain: 1.20, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "om digital|om-1": GPUToneProfile(gain: 1.42, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "dji|fc4382": GPUToneProfile(gain: 1.20, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+        "ricoh|gr iii": GPUToneProfile(gain: 1.21, toneGain: 1.0, contrastK: 0.0, tonePivot: 0.5, saturation: 1.0),
+    ]
+
+    private static func profile(name: String, tone: GPUToneProfile) -> CameraExposureProfile {
+        CameraExposureProfile(name: name, bright: 1.0, noAutoBright: false, gamma0: nil, gamma1: nil, gpuTone: tone)
+    }
+
+    static let gpuProfileTable: [String: CameraExposureProfile] = {
+        var t: [String: CameraExposureProfile] = [:]
+        for (k, tone) in gpuModelTones { t[k] = profile(name: "GPU model calibration \(k)", tone: tone) }
+        return t
+    }()
+
+    static let gpuBrandProfileTable: [String: CameraExposureProfile] = {
+        var t: [String: CameraExposureProfile] = [:]
+        for (k, tone) in gpuBrandTones { t[k] = profile(name: "GPU brand calibration \(k)", tone: tone) }
+        return t
+    }()
 
     /// Non-standard/unsupported CFA: do not let bayer_filters_ok alone force GPU.
     /// FinePix S5000 is an old SuperCCD RAF, not a verified X-Trans sample; observed
@@ -83,6 +124,12 @@ struct CameraExposureProfile: Equatable {
 
     /// Extensible calibration table: add per-Make/Model entries here (and an explicit
     /// model match in calibrated(forMake:model:)) after evidence/regression samples exist.
+    /// Final renderer policy (2026-12-23, revised): use LibRaw GPU for cameras with
+    /// a verified GPU profile (currently Sony); other Bayer models without a trusted
+    /// profile still use Apple RAW as the safe fallback. Apple RAW is no longer the
+    /// forced default for Sony.
+    static let usesAppleRAWDefault = false
+
     static let calibratedTable: [CameraExposureProfile] = [sonyBaseline]
 
     static func isSony(make: String, model: String) -> Bool {
@@ -102,11 +149,17 @@ struct CameraExposureProfile: Equatable {
     static func gpuProfile(forMake make: String, model: String) -> CameraExposureProfile? {
         if let calibrated = calibrated(forMake: make, model: model) { return calibrated }
         let key = "\(make.lowercased())|\(model.lowercased())"
-        return gpuProfileTable[key]
+        if let exact = gpuProfileTable[key] { return exact }
+        // Coarse brand fallback for other models of brands we measured.
+        return gpuBrandProfileTable[make.lowercased()]
     }
 
     static func gpuTone(forMake make: String, model: String) -> GPUToneProfile {
-        gpuProfile(forMake: make, model: model)?.gpuTone ?? .neutral
+#if DEBUG || FRAMEPICK_INTERNAL_TESTING
+        // Diagnostics-only comparison switch (never in Release): force neutral GPU.
+        if TestHooks.env(.gpuNeutral) == "1" { return .neutral }
+#endif
+        return gpuProfile(forMake: make, model: model)?.gpuTone ?? .neutral
     }
 
     private static let noticeLock = NSLock()

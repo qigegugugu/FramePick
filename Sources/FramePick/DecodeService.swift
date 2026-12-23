@@ -320,7 +320,9 @@ actor DecodeService {
     }
 
     private func gpuRaw(for url: URL, maxPixel: Int?, priority: TaskPriority) async -> FastFitPreview? {
-        let key = "\(maxPixel.map(String.init) ?? "full")|\(url.path)"
+        let info = DecodeService.rawInspection(url)
+        let key = RawCacheKey.make(url: url, info: info, maxPixel: maxPixel, colorSpace: "sRGB",
+                                   exposureEV: 0, usmEnabled: true, contrastGrade: 0)
         if let hit = cachedGpuRaw(key) { return hit }
         if let existing = gpuRawInFlight[key] { return await existing.value }
         guard GPURawRenderer.shared.supports(url) else { return nil }
@@ -388,7 +390,9 @@ actor DecodeService {
         // v0.39 audit: key deliberately excludes pixelSize/output extent. fit 2048,
         // zoom 2560 and full (nil) are distinct buckets; a 1–5px display-metadata
         // rounding difference never changes this key, so cache hits are unaffected.
-        let key = "\(maxPixel.map(String.init) ?? "full")|\(Int((exposureEV * 100).rounded()))|\(usmEnabled ? 1 : 0)|\(contrastGrade)|\(url.path)"
+        let info = DecodeService.rawInspection(url)
+        let key = RawCacheKey.make(url: url, info: info, maxPixel: maxPixel, colorSpace: "sRGB",
+                                   exposureEV: exposureEV, usmEnabled: usmEnabled, contrastGrade: contrastGrade)
         if let hit = cachedGpuTex(key) {
             let timingOn = TestHooks.env(.gpuTiming) == "1"
                 || ProcessInfo.processInfo.environment["FRAMEPICK_TIMING"] == "1"
@@ -487,7 +491,9 @@ actor DecodeService {
     func hasCachedFitTexture(for url: URL, exposureEV: Float, usmEnabled: Bool, contrastGrade: Int) -> Bool {
         let override = TestHooks.env(.gpuFitPixel).flatMap { Int($0) }
         let mp = override ?? 2048
-        let key = "\(mp)|\(Int((exposureEV * 100).rounded()))|\(usmEnabled ? 1 : 0)|\(contrastGrade)|\(url.path)"
+        let info = DecodeService.rawInspection(url)
+        let key = RawCacheKey.make(url: url, info: info, maxPixel: mp, colorSpace: "sRGB",
+                                   exposureEV: exposureEV, usmEnabled: usmEnabled, contrastGrade: contrastGrade)
         return gpuTexCache[key] != nil
     }
 

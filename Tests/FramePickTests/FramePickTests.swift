@@ -1111,13 +1111,14 @@ final class FramePickTests: XCTestCase {
     }
 
 
-    func testCanonEOSRUsesNeutralGPUNotSonyBaseline() {
-        // Gate4.6: EOS R/R6 now have sample-calibrated GPU gain; they still do not use Sony calibration.
+    func testCalibratedBrandAndModelGPUTonesDoNotUseSonyBaseline() {
+        // 2026-12-23 calibrated brand default + model override; still never Sony's curve.
         XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Canon", model: "EOS R"))
-        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
-        XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .sony)
-        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .neutral)
-        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "Canon EOS R5"), .neutral)
+        let eosr = CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R")
+        XCTAssertNotNil(eosr)
+        XCTAssertNotEqual(eosr?.gpuTone, .sony)
+        XCTAssertEqual(eosr?.gpuTone?.gain ?? 0, 1.56, accuracy: 0.001)
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R5").gain, 1.41, accuracy: 0.001)
         XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "FinePix S5000") == false || CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
         XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
         XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "SONY", model: "ILCE-7S"), .sony)
@@ -1134,7 +1135,7 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(info?.supportsGPU, true, "standard Canon CR3 Bayer should be accepted by inspect")
         XCTAssertEqual(CameraExposureProfile.calibrated(forMake: info?.make ?? "", model: info?.model ?? ""), nil)
         XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: info?.make ?? "", model: info?.model ?? ""), .sony)
-        XCTAssertTrue(GPURawRenderer.shared.supports(url), "uncalibrated Bayer is allowed through neutral GPU path")
+        XCTAssertTrue(GPURawRenderer.shared.supports(url), "Calibrated Canon GPU model profile is now default (brand/model calibration)")
         let preview = DecodeService.extractPreview(url)
         XCTAssertNotNil(preview)
         XCTAssertEqual(preview?.flip, info?.flip, "preview flip must match inspect flip")
@@ -1281,13 +1282,13 @@ final class FramePickTests: XCTestCase {
     }
 
 
-    func testGate6A2ModernUncalibratedBayerDoesNotUseGPUTable() {
-        // These modern models have no vetted GPU tone; Gate6A-2 routes them to Apple RAW.
-        for (make, model) in [("OM Digital", "OM-1"), ("Canon", "Canon EOS M200"), ("Nikon", "Z 6"), ("Panasonic", "DC-G9"), ("Canon", "EOS 5D Mark IV")] {
-            XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: make, model: model), "\(make) \(model) must not have an unverified GPU tone")
+    func testCalibratedBrandAndModelGPUTonesAvailableForMeasuredModels() {
+        for (make, model) in [("OM Digital", "OM-1"), ("Canon", "EOS M200"), ("Nikon", "Z 6"), ("Panasonic", "DC-G9"), ("Canon", "EOS 5D Mark IV"), ("Canon", "EOS R")] {
+            XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: make, model: model), "\(make) \(model) calibrated GPU tone")
         }
         XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Sony", model: "ILCE-7M3"))
-        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Fujifilm", model: "X-T4"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Apple", model: "iPhone 12 Pro"))
     }
 
 
@@ -1384,7 +1385,71 @@ final class FramePickTests: XCTestCase {
         XCTAssertFalse(PrefetchWindowPolicy.shouldPrefetch(appActive: true, mainWindowCount: 2))
         XCTAssertFalse(PrefetchWindowPolicy.shouldPrefetch(appActive: false, mainWindowCount: 1))
     }
+
+
+    func testLibRawGPUIsDefaultForSonyAppleIsFallback() {
+        XCTAssertFalse(CameraExposureProfile.usesAppleRAWDefault)
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "SONY", model: "ILCE-7S"), .sony)
+        XCTAssertNotNil(CameraExposureProfile.calibrated(forMake: "SONY", model: "ILCE-7S"))
+        XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Fujifilm", model: "X-T4"))
+    }
+
+
+    func testFocusAnchorGeometryFocusPointsAndFallback() {
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 500)
+        let ps = CGSize(width: 1000, height: 500)
+        for (fx, fy, ex, ey) in [(0.1, 0.1, 100.0, 450.0), (0.5, 0.5, 500.0, 250.0), (0.9, 0.9, 900.0, 50.0)] {
+            let a = FocusAnchorGeometry.focusAnchor(focusNormalized: CGPoint(x: fx, y: fy), pixelSize: ps,
+                                                    center: CGPoint(x: 500, y: 250), hasCenter: false,
+                                                    manualRatioIsNil: true, ratio: 1, scale: 1, bounds: bounds)
+            XCTAssertEqual(a?.x ?? -1, ex, accuracy: 0.001)
+            XCTAssertEqual(a?.y ?? -1, ey, accuracy: 0.001)
+        }
+        XCTAssertNil(FocusAnchorGeometry.focusAnchor(focusNormalized: nil, pixelSize: ps,
+                                                     center: CGPoint(x: 500, y: 250), hasCenter: false,
+                                                     manualRatioIsNil: true, ratio: 1, scale: 1, bounds: bounds))
+        // Mouse/pinch cursor anchor wins over the focus anchor.
+        let cursor = FocusAnchorGeometry.resolveAnchor(cursor: CGPoint(x: 12, y: 34),
+                                                       focusNormalized: CGPoint(x: 0.1, y: 0.1), pixelSize: ps,
+                                                       center: CGPoint(x: 500, y: 250), hasCenter: false,
+                                                       manualRatioIsNil: true, ratio: 1, scale: 1, bounds: bounds)
+        XCTAssertEqual(cursor?.x, 12); XCTAssertEqual(cursor?.y, 34)
+    }
+
+    func testRawCacheKeyIncludesFileIdentityAndGeometryColor() {
+        let base = RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 1000, size: 10, width: 100, height: 80,
+                                   flip: 0, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0,
+                                   usmEnabled: true, contrastGrade: 0)
+        XCTAssertNotEqual(base, RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 2000, size: 10, width: 100, height: 80,
+                                                flip: 0, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0,
+                                                usmEnabled: true, contrastGrade: 0))
+        XCTAssertNotEqual(base, RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 1000, size: 20, width: 100, height: 80,
+                                                flip: 0, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0,
+                                                usmEnabled: true, contrastGrade: 0))
+        XCTAssertNotEqual(base, RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 1000, size: 10, width: 100, height: 80,
+                                                flip: 6, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0,
+                                                usmEnabled: true, contrastGrade: 0))
+        XCTAssertNotEqual(base, RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 1000, size: 10, width: 100, height: 80,
+                                                flip: 0, maxPixel: 2048, colorSpace: "DisplayP3", exposureEV: 0,
+                                                usmEnabled: true, contrastGrade: 0))
+        XCTAssertNotEqual(base, RawCacheKey.key(path: "/p/a.ARW", mtimeMs: 1000, size: 10, width: 100, height: 80,
+                                                flip: 0, maxPixel: 2560, colorSpace: "sRGB", exposureEV: 0,
+                                                usmEnabled: true, contrastGrade: 0))
+        let dir = try! tempDir(); let u = dir.appendingPathComponent("replace.ARW")
+        try! Data("one".utf8).write(to: u)
+        let k0 = RawCacheKey.make(url: u, info: nil, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0, usmEnabled: true, contrastGrade: 0)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        try! FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: u.path)
+        let k1 = RawCacheKey.make(url: u, info: nil, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0, usmEnabled: true, contrastGrade: 0)
+        XCTAssertNotEqual(k0, k1, "mtime replacement must invalidate cache")
+        try! Data("two-longer".utf8).write(to: u)
+        let k2 = RawCacheKey.make(url: u, info: nil, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0, usmEnabled: true, contrastGrade: 0)
+        XCTAssertNotEqual(k1, k2, "size replacement must invalidate cache")
+    }
 }
+
+
 
 
 
