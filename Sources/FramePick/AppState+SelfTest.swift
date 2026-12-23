@@ -362,7 +362,7 @@ extension AppState {
                 // Wait for fit settle before zoom timing (DNG fit ~5s; 2s sleep alone made
                 // zoom compete with the still-running fit Apple render in v0.38).
                 let fitDeadline = CFAbsoluteTimeGetCurrent() + 10
-                while CFAbsoluteTimeGetCurrent() < fitDeadline, !self.statusText.contains("Apple RAW") {
+                while CFAbsoluteTimeGetCurrent() < fitDeadline, self.rendererKind != .appleRAW {
                     try? await Task.sleep(nanoseconds: 100_000_000)
                 }
                 let tZoom = CFAbsoluteTimeGetCurrent()

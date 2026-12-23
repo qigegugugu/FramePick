@@ -744,7 +744,7 @@ struct ContentView: View {
                 .opacity(emphasized ? 1.0 : 0.75)
                 .animation(.easeOut(duration: 0.12), value: emphasized)
                 .allowsHitTesting(false)
-                if fp.areaMode.localizedCaseInsensitiveContains("grid approx") {
+                if fp.isApproximateGrid {
                     HStack(spacing: 3) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 8, weight: .semibold))

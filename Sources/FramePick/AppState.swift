@@ -21,7 +21,9 @@ final class AppState: ObservableObject {
     static let librawVersion: String = String(cString: cb_libraw_version())
     static weak var shared: AppState?
 
-    @Published var folderURL: URL?
+        enum RawRendererKind { case preview, librawGPU, appleRAW, cpuFallback }
+    @Published private(set) var rendererKind: RawRendererKind = .preview
+@Published var folderURL: URL?
     @Published var files: [URL] = []
     @Published var index: Int = 0
     @Published var currentImage: CGImage?
@@ -63,7 +65,7 @@ final class AppState: ObservableObject {
     @Published var showExif: Bool = true
     @Published var focusPoint: FocusPoint?
     @Published var showFocusPoint: Bool = true
-    var focusIsApproxGrid: Bool { focusPoint?.areaMode.localizedCaseInsensitiveContains("grid approx") == true }
+    var focusIsApproxGrid: Bool { focusPoint?.isApproximateGrid == true }
     /// Approximate Nikon grids obey the configurable showApproxFocusGrid switch; real
     /// X/Y focus points are never hidden by it.
     var focusOverlayVisible: Bool {
@@ -1200,6 +1202,7 @@ final class AppState: ObservableObject {
         let gen = selectionGeneration
         selectionEpoch = DecodeEpoch.shared.bump()
         selectionStartedAt = CFAbsoluteTimeGetCurrent()
+        rendererKind = .preview
         focusPoint = nil
         mainTask?.cancel()
         prefetchTasks.forEach { $0.cancel() }
@@ -1504,7 +1507,7 @@ final class AppState: ObservableObject {
     /// One-time explanation the first time an uncalibrated Nikon AFPointsUsed grid is
     /// shown. Persisted in AppConfig so it won't repeat after relaunch.
     func handleApproxFocusNoticeIfNeeded(_ fp: FocusPoint?) {
-        guard let fp = fp, fp.areaMode.localizedCaseInsensitiveContains("grid approx") else { return }
+        guard let fp = fp, fp.isApproximateGrid else { return }
         let cfg = AppConfigStore.shared.config
         guard cfg.showApproxFocusGrid, !cfg.firstApproxFocusNoticeShown else { return }
         var updated = cfg
@@ -1961,6 +1964,7 @@ final class AppState: ObservableObject {
         presentedFrameCount += 1
         let w = Int(texture.pixelSize.width)
         let h = Int(texture.pixelSize.height)
+        rendererKind = .appleRAW
         statusText = "\(w) × \(h) · RAW 色彩 · Apple RAW"
         timingLog("apple zoom final \(url.lastPathComponent) \(Int((CFAbsoluteTimeGetCurrent() - selectionStartedAt) * 1000))ms \(w)x\(h)")
         startPrefetch()
@@ -1989,6 +1993,7 @@ final class AppState: ObservableObject {
         let w = Int(texture.pixelSize.width)
         let h = Int(texture.pixelSize.height)
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - selectionStartedAt) * 1000
+        rendererKind = apple ? .appleRAW : .librawGPU
         statusText = "\(w) × \(h) · RAW 色彩" + (apple ? " · Apple RAW" : "")
         timingLog("apple final \(url.lastPathComponent) \(Int(elapsedMs))ms \(w)x\(h)")
         if !viewer.isFit { ensureFullRawForCurrent() }
@@ -2045,6 +2050,7 @@ final class AppState: ObservableObject {
         lastFramePresentedAt = CFAbsoluteTimeGetCurrent()
         let w = Int(texture.pixelSize.width)
         let h = Int(texture.pixelSize.height)
+        rendererKind = GPURawRenderer.shared.supports(url) ? .librawGPU : .appleRAW
         statusText = "\(w) × \(h) · RAW 色彩"
         startPrefetch()
         scheduleIdleFullPrefetch()
