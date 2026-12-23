@@ -10,6 +10,14 @@ struct FocusPoint: Equatable {
     let height: CGFloat
     let mode: String
     let areaMode: String
+    /// Logic flag set by FocusService when this is an estimated AF-points grid.
+    /// `areaMode` remains display text only; UI/notifications must read this flag.
+    let isApproximateGrid: Bool
+    init(centerX: CGFloat, centerY: CGFloat, width: CGFloat, height: CGFloat,
+         mode: String, areaMode: String, isApproximateGrid: Bool = false) {
+        self.centerX = centerX; self.centerY = centerY; self.width = width; self.height = height
+        self.mode = mode; self.areaMode = areaMode; self.isApproximateGrid = isApproximateGrid
+    }
 }
 
 /// Reads camera AF metadata through ExifTool and normalizes per-brand coordinate
@@ -131,6 +139,12 @@ actor FocusService {
         let h: CGFloat
         let mode: String
         let areaMode: String
+        let isApproximateGrid: Bool
+        init(u: CGFloat, v: CGFloat, w: CGFloat, h: CGFloat, mode: String, areaMode: String,
+             isApproximateGrid: Bool = false) {
+            self.u = u; self.v = v; self.w = w; self.h = h
+            self.mode = mode; self.areaMode = areaMode; self.isApproximateGrid = isApproximateGrid
+        }
     }
 
     nonisolated private static func readRawFocus(invocation: ExifInvocation, url: URL) -> RawFocus? {
@@ -270,7 +284,8 @@ actor FocusService {
         if let used = text("AFPointsUsed"),
            let g = FocusService.nikonGridGeometry(points: used, model: text("Model") ?? "") {
             return RawFocus(u: g.u, v: g.v, w: g.w, h: g.h, mode: mode,
-                            areaMode: areaMode.isEmpty ? "AF Points Used (grid approx)" : areaMode + " · grid approx")
+                            areaMode: areaMode.isEmpty ? "AF Points Used (grid approx)" : areaMode + " · grid approx",
+                            isApproximateGrid: true)
         }
 
         // ---------- Fujifilm: FocusPixel is an absolute pixel position ----------
@@ -412,6 +427,7 @@ actor FocusService {
         guard u.isFinite, v.isFinite, u >= -0.02, u <= 1.02, v >= -0.02, v <= 1.02 else { return nil }
         return FocusPoint(centerX: max(0, min(1, u)), centerY: max(0, min(1, v)),
                           width: max(0.008, min(1, w)), height: max(0.008, min(1, h)),
-                          mode: raw.mode, areaMode: raw.areaMode)
+                          mode: raw.mode, areaMode: raw.areaMode,
+                          isApproximateGrid: raw.isApproximateGrid)
     }
 }

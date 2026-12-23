@@ -20,20 +20,22 @@ extension ContentView {
     private func topBarContent(compact: Bool) -> some View {
         HStack(spacing: compact ? 6 : 8) {
             Button(action: {
-                withAnimation(.easeOut(duration: 0.15)) { state.showSidebar.toggle() }
+                withAnimation(.easeOut(duration: 0.15)) { settings.showSidebar.toggle() }
             }) {
                 Image(systemName: "sidebar.left")
             }
-            .buttonStyle(FrameButtonStyle(kind: .icon, active: state.showSidebar))
+            .buttonStyle(FrameButtonStyle(kind: .icon, active: settings.showSidebar))
             .help("显示 / 隐藏左侧目录树")
+            .accessibilityLabel(L10n.t("显示 / 隐藏左侧目录树"))
 
             Button(action: {
-                withAnimation(.easeOut(duration: 0.15)) { state.showFilmstrip.toggle() }
+                withAnimation(.easeOut(duration: 0.15)) { settings.showFilmstrip.toggle() }
             }) {
                 Image(systemName: "rectangle.bottomthird.inset.filled")
             }
-            .buttonStyle(FrameButtonStyle(kind: .icon, active: state.showFilmstrip))
+            .buttonStyle(FrameButtonStyle(kind: .icon, active: settings.showFilmstrip))
             .help("显示 / 隐藏底部照片栏（胶片条）")
+            .accessibilityLabel(L10n.t("显示 / 隐藏底部照片栏（胶片条）"))
 
             Button(action: chooseSourceFolder) {
                 Label("文件夹", systemImage: "folder")
@@ -48,12 +50,14 @@ extension ContentView {
             .disabled(state.parentFolderURL == nil)
             .opacity(state.parentFolderURL == nil ? 0.35 : 1.0)
             .help("打开上级文件夹")
+            .accessibilityLabel(L10n.t("上级文件夹"))
 
             Button { showFileManager = true } label: {
                 Label("文件管理", systemImage: "folder.badge.gearshape")
             }
             .buttonStyle(FrameButtonStyle())
             .help("应用内文件管理：新建文件夹、重命名、复制、移动、移入废纸篓")
+            .accessibilityLabel(L10n.t("文件管理"))
 
             folderMenu(compact: compact)
             photoActionMenu()
@@ -68,6 +72,8 @@ extension ContentView {
             .disabled(state.files.count < 2)
             .opacity(state.files.count < 2 ? 0.35 : 1.0)
             .help("连拍对比：胶片条 ⇧ 连续选 / ⌘ 单选多张 / ⌘A 全选；对比最多显示 \(AppState.maxCompareCount) 张（安全上限），复制/移动仍作用于全部已选；未多选则从当前起取 4 张")
+            .accessibilityLabel(state.compareEnabled ? "退出对比" : "对比")
+            .accessibilityValue(state.compareEnabled ? "已开启" : "已选 \(state.compareSelection.count) 张")
 
             if compact {
                 Spacer(minLength: 4)
@@ -219,7 +225,7 @@ extension ContentView {
         if request.move {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "移动 \(request.urls.count) 项？"
+            alert.messageText = L10n.t("移动 \(request.urls.count) 项？")
             alert.informativeText = "会将 \(request.label) 及同名 XMP 评分文件移动到“\(folder.path)”。原位置将不再保留。"
             alert.addButton(withTitle: "移动")
             alert.addButton(withTitle: "取消")

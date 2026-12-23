@@ -5,6 +5,8 @@ import UniformTypeIdentifiers
 struct ContentView: View {
     @EnvironmentObject var state: AppState
     @EnvironmentObject var viewer: ViewerController
+    @EnvironmentObject var settings: SettingsStore
+    @EnvironmentObject var marks: MarksStore
     @State private var dropTargeted = false
     @State var showFileManager = false
     @State var showXMPSync = false
@@ -38,9 +40,6 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .onChange(of: state.openSourcePickerRequest) { _, _ in
             chooseSourceFolder()
-        }
-        .onChange(of: state.interfaceFingerprint) { _, _ in
-            state.persistInterfaceSettings()
         }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first else { return false }
@@ -114,7 +113,7 @@ struct ContentView: View {
             topBar
             Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1)
             HStack(spacing: 0) {
-                if state.showSidebar {
+                if settings.showSidebar {
                     folderSidebar
                         .frame(width: 232)
                         .frame(maxHeight: .infinity)
@@ -127,7 +126,7 @@ struct ContentView: View {
                         gpuImage: state.currentGPUImage,
                         gpuFitImage: state.currentGPUFitImage,
                         clipMode: state.clipMode,
-                        focusMode: state.focusPeakingMode,
+                        focusMode: settings.focusPeakingMode,
                         pixelSize: state.imagePixelSize,
                         selectionID: state.selectionID,
                         resetToken: state.resetToken,
@@ -144,15 +143,16 @@ struct ContentView: View {
                         },
                         onExposure: { state.adjustExposure($0) },
                         onContrast: { state.adjustContrast($0) },
-                        onToggleEXIF: { state.showExif.toggle() },
-                        onToggleHistogram: { state.showHistogram.toggle() },
+                        onToggleEXIF: { settings.showExif.toggle() },
+                        onToggleHistogram: { settings.showHistogram.toggle() },
                         onToggleFocus: { toggleFocusOverlay() },
-                        onToggleSidebar: { state.showSidebar.toggle() },
-                        onToggleFilmstrip: { state.showFilmstrip.toggle() },
+                        onToggleSidebar: { settings.showSidebar.toggle() },
+                        onToggleFilmstrip: { settings.showFilmstrip.toggle() },
                         onToggleUSM: { state.toggleUSM() },
                         onToggleCompare: { state.toggleCompare() }
                     )
                     .onHover { focusHovered = $0 }
+                    .accessibilityLabel("照片画布：左右方向键上一张/下一张，+/- 缩放")
                     // Never cover a frame that is still visible while the next one
                     // decodes; only the very first load of a folder may show the badge.
                     if state.showLoadingBadge {
@@ -175,10 +175,10 @@ struct ContentView: View {
                             .font(.system(size: 14))
                             .foregroundStyle(.white.opacity(0.55))
                     }
-                    if state.showExif && !state.files.isEmpty && !state.compareEnabled {
+                    if settings.showExif && !state.files.isEmpty && !state.compareEnabled {
                         exifOverlay
                     }
-                    if state.showHistogram && !state.files.isEmpty && !state.compareEnabled, let hist = state.histogram {
+                    if settings.showHistogram && !state.files.isEmpty && !state.compareEnabled, let hist = state.histogram {
                         histogramOverlay(hist)
                     }
                     if state.focusOverlayVisible && !state.files.isEmpty && !state.compareEnabled,
@@ -191,8 +191,8 @@ struct ContentView: View {
                     if let notice = state.transferNotice {
                         GeometryReader { geo in
                             let overlays = !state.compareEnabled
-                            let left: CGFloat = overlays && state.showExif ? 344 : 0
-                            let right: CGFloat = overlays && state.showHistogram ? 228 : 0
+                            let left: CGFloat = overlays && settings.showExif ? 344 : 0
+                            let right: CGFloat = overlays && settings.showHistogram ? 228 : 0
                             let gap = max(0, geo.size.width - left - right - 32)
                             let narrow = gap < 320
                             FrameToast(message: notice,
@@ -211,7 +211,7 @@ struct ContentView: View {
                 .background(background)
             }
             .frame(maxHeight: .infinity)
-            if state.showFilmstrip && state.files.count > 1 && TestHooks.env(.noFilm) != "1" {
+            if settings.showFilmstrip && state.files.count > 1 && TestHooks.env(.noFilm) != "1" {
                 filmstrip
             }
             bottomBar
@@ -285,12 +285,14 @@ struct ContentView: View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 6) {
-                    ForEach(Array(state.files.enumerated()), id: \.offset) { offset, url in
+                    ForEach(state.files.indices, id: \.self) { offset in
+                        let url = state.files[offset]
                         FilmstripThumbnail(
                             url: url,
-                            rating: state.rating(for: url),
-                            flag: state.flag(for: url),
-                            color: state.colorLabel(for: url),
+                            index: offset + 1,
+                            rating: marks.rating(for: url),
+                            flag: marks.flag(for: url),
+                            color: marks.colorLabel(for: url),
                             isCurrent: offset == state.index,
                             isSelected: state.compareSelection.contains { $0.path == url.path },
                             compareActive: state.compareEnabled,
@@ -366,7 +368,7 @@ struct ContentView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 10) {
-            StarRatingView(rating: state.currentRating) { newValue in
+            StarRatingView(rating: marks.rating(for: state.currentURL)) { newValue in
                 state.setRating(newValue)
             }
             .disabled(state.currentURL == nil)
@@ -430,10 +432,10 @@ struct ContentView: View {
                 Button("清除颜色标签") { state.setColorLabel(nil) }
             } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: state.currentFlag == .pick ? "flag.fill" : (state.currentFlag == .reject ? "flag.slash.fill" : "flag"))
+                    Image(systemName: marks.flag(for: state.currentURL) == .pick ? "flag.fill" : (marks.flag(for: state.currentURL) == .reject ? "flag.slash.fill" : "flag"))
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(state.currentFlag == .pick ? Color(red: 0.38, green: 0.92, blue: 0.55) : (state.currentFlag == .reject ? Color(red: 1.0, green: 0.42, blue: 0.36) : Color.white.opacity(0.45)))
-                    if let c = state.currentColorLabel {
+                        .foregroundStyle(marks.flag(for: state.currentURL) == .pick ? Color(red: 0.38, green: 0.92, blue: 0.55) : (marks.flag(for: state.currentURL) == .reject ? Color(red: 1.0, green: 0.42, blue: 0.36) : Color.white.opacity(0.45)))
+                    if let c = marks.colorLabel(for: state.currentURL) {
                         Circle().fill(colorLabelColor(c)).frame(width: 8, height: 8)
                     }
                 }
@@ -465,27 +467,31 @@ struct ContentView: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(FrameButtonStyle(kind: .icon))
-                .disabled(state.exposureEV <= -3.0)
-                .foregroundStyle(.white.opacity(state.exposureEV <= -3.0 ? 0.2 : 0.72))
+                .disabled(settings.exposureEV <= -3.0)
+                .foregroundStyle(.white.opacity(settings.exposureEV <= -3.0 ? 0.2 : 0.72))
                 .help("EV −0.33（仅显示；不改写照片）")
+                .accessibilityLabel("EV −0.33")
                 Button(action: { state.resetExposure() }) {
-                    Text(String(format: "EV %+.2f", state.exposureEV))
+                    Text(String(format: "EV %+.2f", settings.exposureEV))
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(state.exposureEV == 0 ? AppTheme.Colors.textSecondary.opacity(0.55) : AppTheme.Colors.textPrimary.opacity(0.9))
+                        .foregroundStyle(settings.exposureEV == 0 ? AppTheme.Colors.textSecondary.opacity(0.55) : AppTheme.Colors.textPrimary.opacity(0.9))
                         .monospacedDigit()
                         .frame(width: 62, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("点击恢复 0 EV；曝光仅影响预览，不改写照片")
+                .accessibilityLabel("曝光 EV")
+                .accessibilityValue(String(format: "EV %+.2f", settings.exposureEV))
                 Button(action: { state.adjustExposure(0.33) }) {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(FrameButtonStyle(kind: .icon))
-                .disabled(state.exposureEV >= 3.0)
-                .foregroundStyle(.white.opacity(state.exposureEV >= 3.0 ? 0.2 : 0.72))
+                .disabled(settings.exposureEV >= 3.0)
+                .foregroundStyle(.white.opacity(settings.exposureEV >= 3.0 ? 0.2 : 0.72))
                 .help("EV +0.33（仅显示；不改写照片）")
+                .accessibilityLabel("EV +0.33")
             }
 
             HStack(spacing: 0) {
@@ -494,36 +500,41 @@ struct ContentView: View {
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(FrameButtonStyle(kind: .icon))
-                .disabled(state.contrastGrade <= -5)
-                .foregroundStyle(.white.opacity(state.contrastGrade <= -5 ? 0.2 : 0.72))
+                .disabled(settings.contrastGrade <= -5)
+                .foregroundStyle(.white.opacity(settings.contrastGrade <= -5 ? 0.2 : 0.72))
                 .help("降低对比度（−1 档，仅显示）")
+                .accessibilityLabel("对比度 −1")
                 Button(action: { state.resetContrast() }) {
-                    Text("对比 \(state.contrastGrade >= 0 ? "+" : "")\(state.contrastGrade)")
+                    Text("对比 \(settings.contrastGrade >= 0 ? "+" : "")\(settings.contrastGrade)")
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(state.contrastGrade == 0 ? AppTheme.Colors.textSecondary.opacity(0.55) : AppTheme.Colors.textPrimary.opacity(0.9))
+                        .foregroundStyle(settings.contrastGrade == 0 ? AppTheme.Colors.textSecondary.opacity(0.55) : AppTheme.Colors.textPrimary.opacity(0.9))
                         .monospacedDigit()
                         .frame(width: 52, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("FRV 风格对比度档位 -5…+5；点击恢复 0")
+                .accessibilityLabel("对比度")
+                .accessibilityValue("对比 \(settings.contrastGrade)")
                 Button(action: { state.adjustContrast(1) }) {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .semibold))
                 }
                 .buttonStyle(FrameButtonStyle(kind: .icon))
-                .disabled(state.contrastGrade >= 5)
-                .foregroundStyle(.white.opacity(state.contrastGrade >= 5 ? 0.2 : 0.72))
+                .disabled(settings.contrastGrade >= 5)
+                .foregroundStyle(.white.opacity(settings.contrastGrade >= 5 ? 0.2 : 0.72))
                 .help("提高对比度（+1 档，仅显示）")
+                .accessibilityLabel("对比度 +1")
             }
 
             Button(action: state.toggleUSM) {
                 Text("USM")
                     .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(state.usmEnabled ? Color.white.opacity(0.72) : Color.white.opacity(0.32))
+                    .foregroundStyle(settings.usmEnabled ? Color.white.opacity(0.72) : Color.white.opacity(0.32))
             }
             .buttonStyle(.plain)
             .help("屏幕锐化（USM）开关；只在显示层生效")
+            .accessibilityLabel(L10n.t("USM"))
 
             Button(action: state.cycleFocusPeaking) {
                 Text("峰值")
@@ -532,6 +543,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .help("对焦峰值：关 → 高对比边缘（绿 E）→ 细微细节（红 D）→ 两者")
+            .accessibilityLabel(L10n.t("对焦峰值"))
 
             Button(action: { state.highlightClipping.toggle() }) {
                 Text("高光")
@@ -541,6 +553,7 @@ struct ContentView: View {
                                      : Color.white.opacity(0.36))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("高光溢出提示")
             .help("高光溢出提示：显示为红色" + (state.histogram.map { h in h.highClippedChannels.isEmpty ? "；当前无明显高光剪切" : "；当前通道：\(h.highClippedChannels.joined(separator: "/"))" } ?? ""))
 
             Button(action: { state.shadowClipping.toggle() }) {
@@ -551,23 +564,26 @@ struct ContentView: View {
                                      : Color.white.opacity(0.36))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("暗部溢出提示")
             .help("暗部溢出提示：显示为蓝色" + (state.histogram.map { h in h.lowClippedChannels.isEmpty ? "；当前无明显暗部剪切" : "；当前通道：\(h.lowClippedChannels.joined(separator: "/"))" } ?? ""))
 
-            Button(action: { state.showExif.toggle() }) {
+            Button(action: { settings.showExif.toggle() }) {
                 Text("EXIF")
                     .font(.system(size: 11, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(state.showExif ? Color.white.opacity(0.72) : Color.white.opacity(0.35))
+            .foregroundStyle(settings.showExif ? Color.white.opacity(0.72) : Color.white.opacity(0.35))
             .help("显示 / 隐藏 EXIF 信息")
+            .accessibilityLabel(L10n.t("EXIF 信息"))
 
-            Button(action: { state.showHistogram.toggle() }) {
+            Button(action: { settings.showHistogram.toggle() }) {
                 Text("直方图")
                     .font(.system(size: 11, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(state.showHistogram ? Color.white.opacity(0.72) : Color.white.opacity(0.35))
+            .foregroundStyle(settings.showHistogram ? Color.white.opacity(0.72) : Color.white.opacity(0.35))
             .help("显示 / 隐藏 RGB 直方图。数据来源：\(state.isRawApplied ? "RAW 分析视图" : "相机 JPEG / 预览")；sRGB 8-bit 显示统计，不管理 ICC/广色域或 HDR")
+            .accessibilityLabel(L10n.t("RGB 直方图"))
 
             Button(action: { showColorInfo.toggle() }) {
                 Image(systemName: "info.circle")
@@ -580,12 +596,14 @@ struct ContentView: View {
                 ColorPolicyView(isRaw: state.isRawApplied, histogram: state.histogram)
             }
 
-            Button(action: { state.showFocusPoint.toggle() }) {
+            Button(action: { settings.showFocusPoint.toggle() }) {
                 Text(state.focusApproxHiddenBySetting ? "焦点≈已隐藏" : (state.focusIsApproxGrid ? "焦点≈" : "焦点"))
                     .font(.system(size: 11, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(state.showFocusPoint ? AppTheme.Colors.textPrimary.opacity(0.86) : AppTheme.Colors.textSecondary.opacity(0.45))
+            .foregroundStyle(settings.showFocusPoint ? AppTheme.Colors.textPrimary.opacity(0.86) : AppTheme.Colors.textSecondary.opacity(0.45))
+            .accessibilityLabel(state.focusPoint == nil ? "相机对焦点：无数据" : "相机对焦点")
+            .accessibilityValue(state.focusIsApproxGrid ? "近似网格" : (settings.showFocusPoint ? "显示" : "隐藏"))
             .help(state.focusPoint == nil ? "相机对焦点：这张没有可用的 AF 位置元数据" : (state.focusIsApproxGrid ? (state.focusApproxHiddenBySetting ? "已按配置隐藏近似对焦网格；可在「配置」菜单重新开启，真实 X/Y 对焦点不受影响" : "近似网格：按 Nikon AFPointsUsed 点名/机型网格估算，尚未用实拍样片校准；仅作参考；可在「配置」菜单关闭") : "显示 / 隐藏相机记录的对焦点位置（\(state.focusPoint?.areaMode ?? "") \(state.focusPoint?.mode ?? "")）"))
 
             Button(action: state.revealCurrentInFinder) {
@@ -619,7 +637,7 @@ struct ContentView: View {
     }
 
     private var focusPeakColor: Color {
-        switch state.focusPeakingMode {
+        switch settings.focusPeakingMode {
         case 1: return Color(red: 0.45, green: 1.0, blue: 0.55)
         case 2: return Color(red: 1.0, green: 0.42, blue: 0.35)
         case 3: return Color(red: 1.0, green: 0.85, blue: 0.35)
@@ -713,8 +731,8 @@ struct ContentView: View {
     /// Camera AF point/frame recorded in the RAW, mapped onto the currently displayed
     /// upright photo (follows fit/zoom/pan via ViewerController.fullImageRect).
     private func toggleFocusOverlay() {
-        state.showFocusPoint.toggle()
-        guard state.showFocusPoint else { return }
+        settings.showFocusPoint.toggle()
+        guard settings.showFocusPoint else { return }
         focusPulse = true
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 800_000_000)
@@ -744,7 +762,7 @@ struct ContentView: View {
                 .opacity(emphasized ? 1.0 : 0.75)
                 .animation(.easeOut(duration: 0.12), value: emphasized)
                 .allowsHitTesting(false)
-                if fp.areaMode.localizedCaseInsensitiveContains("grid approx") {
+                if fp.isApproximateGrid {
                     HStack(spacing: 3) {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 8, weight: .semibold))
@@ -932,6 +950,7 @@ struct FolderRowView: View {
             }
             .buttonStyle(.plain)
             .disabled(!row.hasChildren && !row.isExpanded)
+            .accessibilityLabel(row.isExpanded ? "折叠 \(row.url.lastPathComponent)" : "展开 \(row.url.lastPathComponent)")
 
             Button(action: onSelect) {
                 HStack(spacing: 5) {
@@ -949,6 +968,8 @@ struct FolderRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(row.url.lastPathComponent)
+            .accessibilityValue(row.isExpanded ? "已展开" : "已折叠")
         }
         .padding(.leading, 4 + CGFloat(row.depth) * 12)
         .padding(.trailing, 6)
@@ -968,6 +989,7 @@ struct FolderRowView: View {
 
 struct FilmstripThumbnail: View {
     let url: URL
+    let index: Int
     let rating: Int
     let flag: PhotoFlag?
     let color: ColorLabel?
@@ -1048,6 +1070,8 @@ struct FilmstripThumbnail: View {
         }
         .buttonStyle(.plain)
         .help("\(url.lastPathComponent)\(rating > 0 ? " · \(rating) 星" : "")\(flag == .pick ? " · 保留" : (flag == .reject ? " · 拒绝" : ""))\(color.map { " · \($0.chineseName)色" } ?? "") · ⇧连续选 ⌘单选多张")
+        .accessibilityLabel(url.lastPathComponent)
+        .accessibilityValue("第 \(index) 张 · \(rating) 星\(flag == .pick ? " · 保留" : (flag == .reject ? " · 拒绝" : ""))\(color.map { " · \($0.chineseName)色" } ?? "") \(isCurrent ? "· 当前" : "") \(isSelected ? "· 已选" : "")")
         .task(id: url) {
             if let loaded = await load(url) {
                 image = loaded

@@ -21,7 +21,22 @@ final class AppState: ObservableObject {
     static let librawVersion: String = String(cString: cb_libraw_version())
     static weak var shared: AppState?
 
-    @Published var folderURL: URL?
+        /// P2-2a: SettingsStore owns all display settings; AppState keeps API-compatible
+    /// computed facades. Views observing settings should inject SettingsStore directly.
+    let settings = SettingsStore()
+    var showHistogram: Bool { get { settings.showHistogram } set { settings.showHistogram = newValue } }
+    var showExif: Bool { get { settings.showExif } set { settings.showExif = newValue } }
+    var showFocusPoint: Bool { get { settings.showFocusPoint } set { settings.showFocusPoint = newValue } }
+    var showSidebar: Bool { get { settings.showSidebar } set { settings.showSidebar = newValue } }
+    var showFilmstrip: Bool { get { settings.showFilmstrip } set { settings.showFilmstrip = newValue } }
+    var usmEnabled: Bool { get { settings.usmEnabled } set { settings.usmEnabled = newValue } }
+    var focusPeakingMode: Int { get { settings.focusPeakingMode } set { settings.focusPeakingMode = newValue } }
+    var exposureEV: Double { get { settings.exposureEV } set { settings.exposureEV = newValue } }
+    var contrastGrade: Int { get { settings.contrastGrade } set { settings.contrastGrade = newValue } }
+
+    enum RawRendererKind { case preview, librawGPU, appleRAW, cpuFallback }
+    @Published private(set) var rendererKind: RawRendererKind = .preview
+@Published var folderURL: URL?
     @Published var files: [URL] = []
     @Published var index: Int = 0
     @Published var currentImage: CGImage?
@@ -30,7 +45,6 @@ final class AppState: ObservableObject {
     @Published var currentGPUImage: GPURawTexture?
     @Published var currentGPUFitImage: GPURawTexture?
     @Published var histogram: HistogramData?
-    @Published var showHistogram: Bool = true
     /// 0 = all photos; 1...5 = only photos rated at least this many stars.
     @Published var ratingFilter: Int = 0
     @Published var flagFilter: FlagFilter = .all
@@ -45,11 +59,7 @@ final class AppState: ObservableObject {
     private var lastFilmstripIndex: Int?
     @Published var transferNotice: String?
     @Published var transferNoticeIsError = false
-    @Published var exposureEV: Double = 0
-    @Published var contrastGrade: Int = 0
     /// 0 off, 1 high-contrast edges (green E), 2 fine details (red D), 3 both.
-    @Published var focusPeakingMode: Int = 0
-    @Published var usmEnabled: Bool = true
     @Published var highlightClipping: Bool = false
     @Published var shadowClipping: Bool = false
     var clipMode: Int { (highlightClipping ? 1 : 0) | (shadowClipping ? 2 : 0) }
@@ -60,10 +70,8 @@ final class AppState: ObservableObject {
     /// the same photo), so the canvas can crossfade preview→RAW without ghosting steps.
     @Published var selectionID: Int = 0
     @Published var exif: PhotoEXIF?
-    @Published var showExif: Bool = true
     @Published var focusPoint: FocusPoint?
-    @Published var showFocusPoint: Bool = true
-    var focusIsApproxGrid: Bool { focusPoint?.areaMode.localizedCaseInsensitiveContains("grid approx") == true }
+    var focusIsApproxGrid: Bool { focusPoint?.isApproximateGrid == true }
     /// Approximate Nikon grids obey the configurable showApproxFocusGrid switch; real
     /// X/Y focus points are never hidden by it.
     var focusOverlayVisible: Bool {
@@ -91,8 +99,6 @@ final class AppState: ObservableObject {
     @Published var recentFolders: [URL] = []
     @Published var folderRows: [FolderRow] = []
     @Published var treeRoot: URL?
-    @Published var showSidebar: Bool = true
-    @Published var showFilmstrip: Bool = true
 
     let viewer = ViewerController()
     /// Child store: owns ratings/flags/colors/knownSidecars. The computed properties
@@ -186,9 +192,6 @@ final class AppState: ObservableObject {
     init() {
         xmpCoordinator = XMPCoordinator(marksStore: marksStore)
         AppState.shared = self
-        marksStore.objectWillChange.sink { [weak self] _ in
-            self?.objectWillChange.send()
-        }.store(in: &cancellables)
         transferCoordinator.host = self
         transferCoordinator.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
@@ -1200,6 +1203,7 @@ final class AppState: ObservableObject {
         let gen = selectionGeneration
         selectionEpoch = DecodeEpoch.shared.bump()
         selectionStartedAt = CFAbsoluteTimeGetCurrent()
+        rendererKind = .preview
         focusPoint = nil
         mainTask?.cancel()
         prefetchTasks.forEach { $0.cancel() }
@@ -1504,7 +1508,7 @@ final class AppState: ObservableObject {
     /// One-time explanation the first time an uncalibrated Nikon AFPointsUsed grid is
     /// shown. Persisted in AppConfig so it won't repeat after relaunch.
     func handleApproxFocusNoticeIfNeeded(_ fp: FocusPoint?) {
-        guard let fp = fp, fp.areaMode.localizedCaseInsensitiveContains("grid approx") else { return }
+        guard let fp = fp, fp.isApproximateGrid else { return }
         let cfg = AppConfigStore.shared.config
         guard cfg.showApproxFocusGrid, !cfg.firstApproxFocusNoticeShown else { return }
         var updated = cfg
@@ -1534,7 +1538,7 @@ final class AppState: ObservableObject {
         histogram = nil
         imagePixelSize = .zero
         statusText = ""
-        message = "解码失败：\(url.lastPathComponent)"
+        message = ErrorCopy.decodeFailure(file: url)
     }
 
     /// Warm the unified buffer cache for upcoming ARW files. Reading a 68–100MB ARW
@@ -1961,6 +1965,7 @@ final class AppState: ObservableObject {
         presentedFrameCount += 1
         let w = Int(texture.pixelSize.width)
         let h = Int(texture.pixelSize.height)
+        rendererKind = .appleRAW
         statusText = "\(w) × \(h) · RAW 色彩 · Apple RAW"
         timingLog("apple zoom final \(url.lastPathComponent) \(Int((CFAbsoluteTimeGetCurrent() - selectionStartedAt) * 1000))ms \(w)x\(h)")
         startPrefetch()
@@ -1989,6 +1994,7 @@ final class AppState: ObservableObject {
         let w = Int(texture.pixelSize.width)
         let h = Int(texture.pixelSize.height)
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - selectionStartedAt) * 1000
+        rendererKind = apple ? .appleRAW : .librawGPU
         statusText = "\(w) × \(h) · RAW 色彩" + (apple ? " · Apple RAW" : "")
         timingLog("apple final \(url.lastPathComponent) \(Int(elapsedMs))ms \(w)x\(h)")
         if !viewer.isFit { ensureFullRawForCurrent() }
@@ -2045,6 +2051,7 @@ final class AppState: ObservableObject {
         lastFramePresentedAt = CFAbsoluteTimeGetCurrent()
         let w = Int(texture.pixelSize.width)
         let h = Int(texture.pixelSize.height)
+        rendererKind = GPURawRenderer.shared.supports(url) ? .librawGPU : .appleRAW
         statusText = "\(w) × \(h) · RAW 色彩"
         startPrefetch()
         scheduleIdleFullPrefetch()

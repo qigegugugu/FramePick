@@ -7,6 +7,7 @@ import CoreGraphics
 /// panes share one zoom/pan transform (pinch/⌘-scroll-like magnification + drag).
 struct CompareOverlay: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var marks: MarksStore
     @Environment(\.displayScale) private var displayScale
     @State private var images: [String: CGImage] = [:]
     @State private var pixelSizes: [String: CGSize] = [:]
@@ -202,7 +203,7 @@ struct CompareOverlay: View {
                                     .lineLimit(1)
                                     .truncationMode(.middle)
                                 Spacer(minLength: 4)
-                                let rating = state.rating(for: url)
+                                let rating = marks.rating(for: url)
                                 // Read-only, shared RatingView footer; never intercepts
                                 // pane tap/drag/pan/zoom gestures.
                                 RatingView(rating: rating, variant: .footer, starSize: 10,

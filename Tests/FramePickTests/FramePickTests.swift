@@ -1447,7 +1447,54 @@ final class FramePickTests: XCTestCase {
         let k2 = RawCacheKey.make(url: u, info: nil, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0, usmEnabled: true, contrastGrade: 0)
         XCTAssertNotEqual(k1, k2, "size replacement must invalidate cache")
     }
+
+
+    func testSettingsStoreIsSingleSourceAndPersistsToAppConfig() {
+        let original = AppConfigStore.shared.config
+        let store = SettingsStore()
+        let beforeH = store.showHistogram, beforeE = store.showExif, beforeF = store.showFocusPoint
+        // Rapid toggles are folded into one debounced AppConfigStore write.
+        store.showHistogram = !beforeH
+        store.showExif = !beforeE
+        store.showFocusPoint = !beforeF
+        XCTAssertEqual(AppConfigStore.shared.config.showHistogram, beforeH, "not written synchronously on every didSet")
+        store.flush()
+        XCTAssertEqual(store.persistCount, 1, "three rapid toggles → one disk write")
+        XCTAssertEqual(AppConfigStore.shared.config.showHistogram, !beforeH)
+        XCTAssertEqual(SettingsStore().showHistogram, !beforeH, "new store reads the persisted value")
+        // Session-only settings remain unique to SettingsStore and do not touch config.
+        let evBefore = store.exposureEV
+        store.exposureEV = evBefore + 0.33
+        XCTAssertEqual(store.exposureEV, evBefore + 0.33)
+        var restored = AppConfigStore.shared.config
+        restored.showHistogram = beforeH; restored.showExif = beforeE; restored.showFocusPoint = beforeF
+        _ = AppConfigStore.shared.replace(with: restored)
+    }
+
+
+    func testLocalizationMinimalZhHansEnAndUntranslatedFallback() {
+        XCTAssertEqual(L10n.t("上一张", language: .en), "Previous")
+        XCTAssertEqual(L10n.t("上一张", language: .zhHans), "上一张")
+        XCTAssertEqual(L10n.t("打开文件夹…", language: .en), "Open Folder…")
+        XCTAssertEqual(L10n.t("未翻译长尾文案", language: .en), "未翻译长尾文案", "long-tail stays Chinese")
+        XCTAssertEqual(L10n.t("上一张 / 下一张", language: .en), "Previous / Next photo")
+        XCTAssertEqual(L10n.t("恢复默认界面与设置？", language: .en), "Restore default interface and settings?")
+    }
+
+
+    func testErrorCopyStructureAndPrivacySafePath() {
+        let s = ErrorCopy.text(file: "/private/secret/photo.ARW", reason: "No space left on device", next: "请释放磁盘空间后重试。")
+        XCTAssertTrue(s.contains("photo.ARW")); XCTAssertTrue(s.contains("原因：")); XCTAssertTrue(s.contains("下一步："))
+        XCTAssertFalse(s.contains("/private/secret"), "full path must be clipped")
+        XCTAssertTrue(ErrorCopy.nextStep(for: "No space left on device").contains("释放磁盘空间"))
+        XCTAssertTrue(ErrorCopy.nextStep(for: "Read-only file system").contains("读写权限"))
+        let x = ErrorCopy.xmpFailure(path: "/Users/private/Pictures/a.ARW", message: "No space left on device")
+        XCTAssertTrue(x.contains("a.ARW")); XCTAssertFalse(x.contains("/Users/private/Pictures"))
+    }
 }
+
+
+
 
 
 

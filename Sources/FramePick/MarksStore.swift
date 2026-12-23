@@ -24,6 +24,9 @@ final class MarksStore: ObservableObject {
         guard let url = url else { return PhotoMarks() }
         return marks(for: url.path)
     }
+    func rating(for url: URL?) -> Int { guard let url = url else { return 0 }; return ratings[url.path] ?? 0 }
+    func flag(for url: URL?) -> PhotoFlag? { guard let url = url else { return nil }; return flags[url.path] }
+    func colorLabel(for url: URL?) -> ColorLabel? { guard let url = url else { return nil }; return colors[url.path] }
 
     func reset() {
         ratings = [:]

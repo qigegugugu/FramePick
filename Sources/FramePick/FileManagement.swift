@@ -272,6 +272,7 @@ struct ManagedItem: Identifiable {
 
 struct FileManagerView: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var marks: MarksStore
     let onClose: () -> Void
 
     @State private var workingFolder: URL?
@@ -580,6 +581,8 @@ struct FileManagerView: View {
                 HStack(spacing: 8) {
                     ProgressView(value: Double(p.done), total: Double(max(1, p.total)))
                         .progressViewStyle(.linear)
+                        .accessibilityLabel("传输进度")
+                        .accessibilityValue("\(p.title) \(p.done)/\(p.total)")
                     Text("\(p.title)  \(p.done)/\(p.total)")
                         .font(.system(size: 11, design: .monospaced)).foregroundStyle(.white.opacity(0.82))
                         .lineLimit(1)
@@ -769,7 +772,7 @@ struct FileManagerView: View {
     private func reload() {
         guard let folder = effectiveFolder else { items = []; selection = []; return }
         isLoading = items.isEmpty
-        let ratings = state.ratings
+        let ratings = marks.ratings
         Task {
             let scan = await Task.detached(priority: .userInitiated) { AppState.scanFolder(folder) }.value
             var newItems: [ManagedItem] = []
