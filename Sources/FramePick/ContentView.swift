@@ -288,6 +288,7 @@ struct ContentView: View {
                         let url = state.files[offset]
                         FilmstripThumbnail(
                             url: url,
+                            index: offset + 1,
                             rating: marks.rating(for: url),
                             flag: marks.flag(for: url),
                             color: marks.colorLabel(for: url),
@@ -932,6 +933,7 @@ struct FolderRowView: View {
             }
             .buttonStyle(.plain)
             .disabled(!row.hasChildren && !row.isExpanded)
+            .accessibilityLabel(row.isExpanded ? "折叠 \(row.url.lastPathComponent)" : "展开 \(row.url.lastPathComponent)")
 
             Button(action: onSelect) {
                 HStack(spacing: 5) {
@@ -949,6 +951,8 @@ struct FolderRowView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(row.url.lastPathComponent)
+            .accessibilityValue(row.isExpanded ? "已展开" : "已折叠")
         }
         .padding(.leading, 4 + CGFloat(row.depth) * 12)
         .padding(.trailing, 6)
@@ -968,6 +972,7 @@ struct FolderRowView: View {
 
 struct FilmstripThumbnail: View {
     let url: URL
+    let index: Int
     let rating: Int
     let flag: PhotoFlag?
     let color: ColorLabel?
@@ -1048,6 +1053,8 @@ struct FilmstripThumbnail: View {
         }
         .buttonStyle(.plain)
         .help("\(url.lastPathComponent)\(rating > 0 ? " · \(rating) 星" : "")\(flag == .pick ? " · 保留" : (flag == .reject ? " · 拒绝" : ""))\(color.map { " · \($0.chineseName)色" } ?? "") · ⇧连续选 ⌘单选多张")
+        .accessibilityLabel(url.lastPathComponent)
+        .accessibilityValue("第 \(index) 张 · \(rating) 星\(flag == .pick ? " · 保留" : (flag == .reject ? " · 拒绝" : ""))\(color.map { " · \($0.chineseName)色" } ?? "") \(isCurrent ? "· 当前" : "") \(isSelected ? "· 已选" : "")")
         .task(id: url) {
             if let loaded = await load(url) {
                 image = loaded

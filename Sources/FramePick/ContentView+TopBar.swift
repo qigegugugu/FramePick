@@ -26,6 +26,7 @@ extension ContentView {
             }
             .buttonStyle(FrameButtonStyle(kind: .icon, active: settings.showSidebar))
             .help("显示 / 隐藏左侧目录树")
+            .accessibilityLabel(L10n.t("显示 / 隐藏左侧目录树"))
 
             Button(action: {
                 withAnimation(.easeOut(duration: 0.15)) { settings.showFilmstrip.toggle() }
@@ -34,6 +35,7 @@ extension ContentView {
             }
             .buttonStyle(FrameButtonStyle(kind: .icon, active: settings.showFilmstrip))
             .help("显示 / 隐藏底部照片栏（胶片条）")
+            .accessibilityLabel(L10n.t("显示 / 隐藏底部照片栏（胶片条）"))
 
             Button(action: chooseSourceFolder) {
                 Label("文件夹", systemImage: "folder")
@@ -48,12 +50,14 @@ extension ContentView {
             .disabled(state.parentFolderURL == nil)
             .opacity(state.parentFolderURL == nil ? 0.35 : 1.0)
             .help("打开上级文件夹")
+            .accessibilityLabel(L10n.t("上级文件夹"))
 
             Button { showFileManager = true } label: {
                 Label("文件管理", systemImage: "folder.badge.gearshape")
             }
             .buttonStyle(FrameButtonStyle())
             .help("应用内文件管理：新建文件夹、重命名、复制、移动、移入废纸篓")
+            .accessibilityLabel(L10n.t("文件管理"))
 
             folderMenu(compact: compact)
             photoActionMenu()

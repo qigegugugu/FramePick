@@ -83,51 +83,51 @@ struct FramePickApp: App {
                      height: AppConfigStore.shared.config.windowHeight)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("打开文件夹…") {
+                Button(L10n.t("打开文件夹…")) {
                     state.requestSourceFolderPicker()
                 }
                 .keyboardShortcut("o", modifiers: .command)
             }
             CommandGroup(replacing: .undoRedo) {
-                Button("撤销上一步文件操作") {
+                Button(L10n.t("撤销上一步文件操作")) {
                     Task { await state.undoLastFileOperation() }
                 }
                 .keyboardShortcut("z", modifiers: .command)
                 .disabled(!state.canUndoFileOp)
             }
             CommandGroup(replacing: .pasteboard) {
-                Button("全选照片") {
+                Button(L10n.t("全选照片")) {
                     state.selectAllForActions()
                 }
                 .keyboardShortcut("a", modifiers: .command)
                 .disabled(state.files.isEmpty)
             }
-            CommandMenu("照片") {
-                Button("连拍分组审阅…") { state.openBurstReview() }
+            CommandMenu(L10n.t("照片")) {
+                Button(L10n.t("连拍分组审阅…")) { state.openBurstReview() }
                     .disabled(!AppConfigStore.shared.config.enableBurstGrouping)
                 Divider()
-                Menu("发送到 DxO PureRAW") {
-                    Button("当前照片 · 原文件") { state.sendCurrentToPureRaw(copy: false) }
-                    Button("当前照片 · 副本（原片不动）") { state.sendCurrentToPureRaw(copy: true) }
+                Menu(L10n.t("发送到 DxO PureRAW")) {
+                    Button(L10n.t("当前照片 · 原文件")) { state.sendCurrentToPureRaw(copy: false) }
+                    Button(L10n.t("当前照片 · 副本（原片不动）")) { state.sendCurrentToPureRaw(copy: true) }
                     Divider()
-                    Button("所有保留（Pick）· 原文件") { state.sendPickedToPureRaw(copy: false) }
-                    Button("所有保留（Pick）· 副本（原片不动）") { state.sendPickedToPureRaw(copy: true) }
+                    Button(L10n.t("所有保留（Pick）· 原文件")) { state.sendPickedToPureRaw(copy: false) }
+                    Button(L10n.t("所有保留（Pick）· 副本（原片不动）")) { state.sendPickedToPureRaw(copy: true) }
                 }
                 Divider()
-                Button("在 Finder 中显示 DxO PureRAW 副本目录") { state.revealPureRawCopyDirectory() }
+                Button(L10n.t("在 Finder 中显示 DxO PureRAW 副本目录")) { state.revealPureRawCopyDirectory() }
             }
             CommandGroup(replacing: .help) {
-                Button("键盘快捷键…") { state.showShortcuts = true }
+                Button(L10n.t("键盘快捷键…")) { state.showShortcuts = true }
                     .keyboardShortcut("/", modifiers: .command)
             }
-            CommandMenu("配置") {
+            CommandMenu(L10n.t("配置")) {
                 Button(AppConfigStore.shared.config.enableBurstGrouping ? "✓ 启用连拍分组（EXIF + 相似度）" : "启用连拍分组（EXIF + 相似度）") {
                     state.toggleBurstGrouping()
                 }
                 Button(AppConfigStore.shared.config.autoCheckUpdates ? "✓ 启动时检查更新" : "启动时检查更新") {
                     state.toggleAutoCheckUpdates()
                 }
-                Button("检查更新…") { state.checkForUpdates() }
+                Button(L10n.t("检查更新…")) { state.checkForUpdates() }
                 Button(AppConfigStore.shared.config.preferFinalNonBayer ? "✓ 高质量优先（直出最终 RAW，无占位/低清中间图）" : "高质量优先（直出最终 RAW，无占位/低清中间图）") {
                     state.togglePreferFinalNonBayer()
                 }
@@ -135,17 +135,17 @@ struct FramePickApp: App {
                     state.toggleFollowFocusWhenZoomed()
                 }
                 Divider()
-                Button("恢复默认界面与设置…") { state.resetInterfaceAndSettingsToDefaults() }
+                Button(L10n.t("恢复默认界面与设置…")) { state.resetInterfaceAndSettingsToDefaults() }
                 Divider()
-                Button("导出配置…") { state.chooseExportConfig() }
-                Button("导入配置…") { state.chooseImportConfig() }
+                Button(L10n.t("导出配置…")) { state.chooseExportConfig() }
+                Button(L10n.t("导入配置…")) { state.chooseImportConfig() }
                 Divider()
                 Button(AppConfigStore.shared.config.showApproxFocusGrid ? "✓ 显示近似对焦网格（Nikon AFPointsUsed 估算）" : "显示近似对焦网格（Nikon AFPointsUsed 估算）") {
                     state.toggleApproxFocusGrid()
                 }
-                Button("清空磁盘缩略图缓存") { state.clearThumbnailDiskCache() }
-                Button("在 Finder 中显示 DxO PureRAW 副本目录") { state.revealPureRawCopyDirectory() }
-                Button("在 Finder 中显示配置目录") {
+                Button(L10n.t("清空磁盘缩略图缓存")) { state.clearThumbnailDiskCache() }
+                Button(L10n.t("在 Finder 中显示 DxO PureRAW 副本目录")) { state.revealPureRawCopyDirectory() }
+                Button(L10n.t("在 Finder 中显示配置目录")) {
                     let dir = AppConfigStore.supportDirectory
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                     NSWorkspace.shared.activateFileViewerSelecting([AppConfigStore.configURL])

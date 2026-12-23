@@ -66,5 +66,6 @@ private struct ZoomSegmentButton<Label: View>: View {
         .background(active ? AppTheme.Colors.textPrimary.opacity(0.10) : (hovered ? Color.white.opacity(0.08) : Color.clear))
         .onHover { hovered = $0 }
         .help(help)
+        .accessibilityLabel(help)
     }
 }

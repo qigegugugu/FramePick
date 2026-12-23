@@ -1470,7 +1470,16 @@ final class FramePickTests: XCTestCase {
         restored.showHistogram = beforeH; restored.showExif = beforeE; restored.showFocusPoint = beforeF
         _ = AppConfigStore.shared.replace(with: restored)
     }
+
+
+    func testLocalizationMinimalZhHansEnAndUntranslatedFallback() {
+        XCTAssertEqual(L10n.t("上一张", language: .en), "Previous")
+        XCTAssertEqual(L10n.t("上一张", language: .zhHans), "上一张")
+        XCTAssertEqual(L10n.t("打开文件夹…", language: .en), "Open Folder…")
+        XCTAssertEqual(L10n.t("未翻译长尾文案", language: .en), "未翻译长尾文案", "long-tail stays Chinese")
+    }
 }
+
 
 
 

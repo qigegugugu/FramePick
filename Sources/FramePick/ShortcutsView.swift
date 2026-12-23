@@ -42,9 +42,9 @@ struct ShortcutsView: View {
         VStack(spacing: 0) {
             HStack {
                 Image(systemName: "keyboard").font(.system(size: 18)).foregroundStyle(AppTheme.Colors.textSecondary)
-                Text("键盘快捷键").font(.system(size: 16, weight: .semibold))
+                Text(L10n.t("键盘快捷键")).font(.system(size: 16, weight: .semibold))
                 Spacer()
-                Button("关闭", action: onClose).keyboardShortcut(.cancelAction)
+                Button(L10n.t("关闭"), action: onClose).keyboardShortcut(.cancelAction)
             }.padding(.horizontal, 16).padding(.vertical, 12)
             Divider().overlay(Color.white.opacity(0.08))
             ScrollView {
