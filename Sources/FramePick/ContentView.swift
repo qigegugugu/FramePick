@@ -152,6 +152,7 @@ struct ContentView: View {
                         onToggleCompare: { state.toggleCompare() }
                     )
                     .onHover { focusHovered = $0 }
+                    .accessibilityLabel("照片画布：左右方向键上一张/下一张，+/- 缩放")
                     // Never cover a frame that is still visible while the next one
                     // decodes; only the very first load of a folder may show the badge.
                     if state.showLoadingBadge {
@@ -469,6 +470,7 @@ struct ContentView: View {
                 .disabled(settings.exposureEV <= -3.0)
                 .foregroundStyle(.white.opacity(settings.exposureEV <= -3.0 ? 0.2 : 0.72))
                 .help("EV −0.33（仅显示；不改写照片）")
+                .accessibilityLabel("EV −0.33")
                 Button(action: { state.resetExposure() }) {
                     Text(String(format: "EV %+.2f", settings.exposureEV))
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
@@ -479,6 +481,8 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .help("点击恢复 0 EV；曝光仅影响预览，不改写照片")
+                .accessibilityLabel("曝光 EV")
+                .accessibilityValue(String(format: "EV %+.2f", settings.exposureEV))
                 Button(action: { state.adjustExposure(0.33) }) {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .semibold))
@@ -487,6 +491,7 @@ struct ContentView: View {
                 .disabled(settings.exposureEV >= 3.0)
                 .foregroundStyle(.white.opacity(settings.exposureEV >= 3.0 ? 0.2 : 0.72))
                 .help("EV +0.33（仅显示；不改写照片）")
+                .accessibilityLabel("EV +0.33")
             }
 
             HStack(spacing: 0) {
@@ -498,6 +503,7 @@ struct ContentView: View {
                 .disabled(settings.contrastGrade <= -5)
                 .foregroundStyle(.white.opacity(settings.contrastGrade <= -5 ? 0.2 : 0.72))
                 .help("降低对比度（−1 档，仅显示）")
+                .accessibilityLabel("对比度 −1")
                 Button(action: { state.resetContrast() }) {
                     Text("对比 \(settings.contrastGrade >= 0 ? "+" : "")\(settings.contrastGrade)")
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
@@ -508,6 +514,8 @@ struct ContentView: View {
                 }
                 .buttonStyle(.plain)
                 .help("FRV 风格对比度档位 -5…+5；点击恢复 0")
+                .accessibilityLabel("对比度")
+                .accessibilityValue("对比 \(settings.contrastGrade)")
                 Button(action: { state.adjustContrast(1) }) {
                     Image(systemName: "plus")
                         .font(.system(size: 11, weight: .semibold))
@@ -516,6 +524,7 @@ struct ContentView: View {
                 .disabled(settings.contrastGrade >= 5)
                 .foregroundStyle(.white.opacity(settings.contrastGrade >= 5 ? 0.2 : 0.72))
                 .help("提高对比度（+1 档，仅显示）")
+                .accessibilityLabel("对比度 +1")
             }
 
             Button(action: state.toggleUSM) {
@@ -544,6 +553,7 @@ struct ContentView: View {
                                      : Color.white.opacity(0.36))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("高光溢出提示")
             .help("高光溢出提示：显示为红色" + (state.histogram.map { h in h.highClippedChannels.isEmpty ? "；当前无明显高光剪切" : "；当前通道：\(h.highClippedChannels.joined(separator: "/"))" } ?? ""))
 
             Button(action: { state.shadowClipping.toggle() }) {
@@ -554,6 +564,7 @@ struct ContentView: View {
                                      : Color.white.opacity(0.36))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("暗部溢出提示")
             .help("暗部溢出提示：显示为蓝色" + (state.histogram.map { h in h.lowClippedChannels.isEmpty ? "；当前无明显暗部剪切" : "；当前通道：\(h.lowClippedChannels.joined(separator: "/"))" } ?? ""))
 
             Button(action: { settings.showExif.toggle() }) {
@@ -591,6 +602,8 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(settings.showFocusPoint ? AppTheme.Colors.textPrimary.opacity(0.86) : AppTheme.Colors.textSecondary.opacity(0.45))
+            .accessibilityLabel(state.focusPoint == nil ? "相机对焦点：无数据" : "相机对焦点")
+            .accessibilityValue(state.focusIsApproxGrid ? "近似网格" : (settings.showFocusPoint ? "显示" : "隐藏"))
             .help(state.focusPoint == nil ? "相机对焦点：这张没有可用的 AF 位置元数据" : (state.focusIsApproxGrid ? (state.focusApproxHiddenBySetting ? "已按配置隐藏近似对焦网格；可在「配置」菜单重新开启，真实 X/Y 对焦点不受影响" : "近似网格：按 Nikon AFPointsUsed 点名/机型网格估算，尚未用实拍样片校准；仅作参考；可在「配置」菜单关闭") : "显示 / 隐藏相机记录的对焦点位置（\(state.focusPoint?.areaMode ?? "") \(state.focusPoint?.mode ?? "")）"))
 
             Button(action: state.revealCurrentInFinder) {

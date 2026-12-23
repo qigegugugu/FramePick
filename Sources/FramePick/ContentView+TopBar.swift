@@ -72,6 +72,8 @@ extension ContentView {
             .disabled(state.files.count < 2)
             .opacity(state.files.count < 2 ? 0.35 : 1.0)
             .help("连拍对比：胶片条 ⇧ 连续选 / ⌘ 单选多张 / ⌘A 全选；对比最多显示 \(AppState.maxCompareCount) 张（安全上限），复制/移动仍作用于全部已选；未多选则从当前起取 4 张")
+            .accessibilityLabel(state.compareEnabled ? "退出对比" : "对比")
+            .accessibilityValue(state.compareEnabled ? "已开启" : "已选 \(state.compareSelection.count) 张")
 
             if compact {
                 Spacer(minLength: 4)

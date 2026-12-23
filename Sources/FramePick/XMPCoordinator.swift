@@ -31,8 +31,9 @@ final class XMPCoordinator: ObservableObject {
         self.marksStore = marksStore
         xmpErrorObserver = NotificationCenter.default.addObserver(forName: .xmpWriteFailed, object: nil, queue: .main) { [weak self] note in
             let message = note.userInfo?["message"] as? String ?? "未知错误"
+            let path = note.userInfo?["path"] as? String ?? ""
             Task { @MainActor [weak self] in
-                self?.host?.setTransferNotice("XMP 写入失败：\(message)（照片文件未被修改）")
+                self?.host?.setTransferNotice(ErrorCopy.xmpFailure(path: path, message: message))
             }
         }
     }

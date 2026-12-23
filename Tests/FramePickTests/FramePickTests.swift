@@ -1480,7 +1480,19 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(L10n.t("上一张 / 下一张", language: .en), "Previous / Next photo")
         XCTAssertEqual(L10n.t("恢复默认界面与设置？", language: .en), "Restore default interface and settings?")
     }
+
+
+    func testErrorCopyStructureAndPrivacySafePath() {
+        let s = ErrorCopy.text(file: "/private/secret/photo.ARW", reason: "No space left on device", next: "请释放磁盘空间后重试。")
+        XCTAssertTrue(s.contains("photo.ARW")); XCTAssertTrue(s.contains("原因：")); XCTAssertTrue(s.contains("下一步："))
+        XCTAssertFalse(s.contains("/private/secret"), "full path must be clipped")
+        XCTAssertTrue(ErrorCopy.nextStep(for: "No space left on device").contains("释放磁盘空间"))
+        XCTAssertTrue(ErrorCopy.nextStep(for: "Read-only file system").contains("读写权限"))
+        let x = ErrorCopy.xmpFailure(path: "/Users/private/Pictures/a.ARW", message: "No space left on device")
+        XCTAssertTrue(x.contains("a.ARW")); XCTAssertFalse(x.contains("/Users/private/Pictures"))
+    }
 }
+
 
 
 
