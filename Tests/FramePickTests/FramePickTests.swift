@@ -1111,13 +1111,14 @@ final class FramePickTests: XCTestCase {
     }
 
 
-    func testCanonEOSRUsesNeutralGPUNotSonyBaseline() {
-        // Gate4.6: EOS R/R6 now have sample-calibrated GPU gain; they still do not use Sony calibration.
+    func testCalibratedBrandAndModelGPUTonesDoNotUseSonyBaseline() {
+        // 2026-12-23 calibrated brand default + model override; still never Sony's curve.
         XCTAssertNil(CameraExposureProfile.calibrated(forMake: "Canon", model: "EOS R"))
-        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
-        XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .sony)
-        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R"), .neutral)
-        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "Canon EOS R5"), .neutral)
+        let eosr = CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R")
+        XCTAssertNotNil(eosr)
+        XCTAssertNotEqual(eosr?.gpuTone, .sony)
+        XCTAssertEqual(eosr?.gpuTone?.gain ?? 0, 1.56, accuracy: 0.001)
+        XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "Canon", model: "EOS R5").gain, 1.41, accuracy: 0.001)
         XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "FinePix S5000") == false || CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
         XCTAssertTrue(CameraExposureProfile.isGPUBlocked(make: "Fujifilm", model: "S5000"))
         XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "SONY", model: "ILCE-7S"), .sony)
@@ -1134,7 +1135,7 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(info?.supportsGPU, true, "standard Canon CR3 Bayer should be accepted by inspect")
         XCTAssertEqual(CameraExposureProfile.calibrated(forMake: info?.make ?? "", model: info?.model ?? ""), nil)
         XCTAssertNotEqual(CameraExposureProfile.gpuTone(forMake: info?.make ?? "", model: info?.model ?? ""), .sony)
-        XCTAssertFalse(GPURawRenderer.shared.supports(url), "Apple RAW is the default final renderer for all RAW")
+        XCTAssertTrue(GPURawRenderer.shared.supports(url), "Calibrated Canon GPU model profile is now default (brand/model calibration)")
         let preview = DecodeService.extractPreview(url)
         XCTAssertNotNil(preview)
         XCTAssertEqual(preview?.flip, info?.flip, "preview flip must match inspect flip")
@@ -1281,13 +1282,13 @@ final class FramePickTests: XCTestCase {
     }
 
 
-    func testGate6A2ModernUncalibratedBayerDoesNotUseGPUTable() {
-        // These modern models have no vetted GPU tone; Gate6A-2 routes them to Apple RAW.
-        for (make, model) in [("OM Digital", "OM-1"), ("Canon", "Canon EOS M200"), ("Nikon", "Z 6"), ("Panasonic", "DC-G9"), ("Canon", "EOS 5D Mark IV")] {
-            XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: make, model: model), "\(make) \(model) must not have an unverified GPU tone")
+    func testCalibratedBrandAndModelGPUTonesAvailableForMeasuredModels() {
+        for (make, model) in [("OM Digital", "OM-1"), ("Canon", "EOS M200"), ("Nikon", "Z 6"), ("Panasonic", "DC-G9"), ("Canon", "EOS 5D Mark IV"), ("Canon", "EOS R")] {
+            XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: make, model: model), "\(make) \(model) calibrated GPU tone")
         }
         XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Sony", model: "ILCE-7M3"))
-        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Fujifilm", model: "X-T4"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Apple", model: "iPhone 12 Pro"))
     }
 
 
@@ -1390,7 +1391,8 @@ final class FramePickTests: XCTestCase {
         XCTAssertFalse(CameraExposureProfile.usesAppleRAWDefault)
         XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "SONY", model: "ILCE-7S"), .sony)
         XCTAssertNotNil(CameraExposureProfile.calibrated(forMake: "SONY", model: "ILCE-7S"))
-        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+        XCTAssertNotNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Fujifilm", model: "X-T4"))
     }
 
 
