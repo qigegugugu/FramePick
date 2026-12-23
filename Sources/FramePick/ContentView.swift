@@ -41,9 +41,6 @@ struct ContentView: View {
         .onChange(of: state.openSourcePickerRequest) { _, _ in
             chooseSourceFolder()
         }
-        .onChange(of: state.interfaceFingerprint) { _, _ in
-            state.persistInterfaceSettings()
-        }
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first else { return false }
             state.open(url)

@@ -1452,16 +1452,22 @@ final class FramePickTests: XCTestCase {
     func testSettingsStoreIsSingleSourceAndPersistsToAppConfig() {
         let original = AppConfigStore.shared.config
         let store = SettingsStore()
-        let before = store.showHistogram
-        store.showHistogram = !before
-        XCTAssertEqual(AppConfigStore.shared.config.showHistogram, !before)
-        XCTAssertEqual(SettingsStore().showHistogram, !before, "new store reads the persisted value")
+        let beforeH = store.showHistogram, beforeE = store.showExif, beforeF = store.showFocusPoint
+        // Rapid toggles are folded into one debounced AppConfigStore write.
+        store.showHistogram = !beforeH
+        store.showExif = !beforeE
+        store.showFocusPoint = !beforeF
+        XCTAssertEqual(AppConfigStore.shared.config.showHistogram, beforeH, "not written synchronously on every didSet")
+        store.flush()
+        XCTAssertEqual(store.persistCount, 1, "three rapid toggles → one disk write")
+        XCTAssertEqual(AppConfigStore.shared.config.showHistogram, !beforeH)
+        XCTAssertEqual(SettingsStore().showHistogram, !beforeH, "new store reads the persisted value")
         // Session-only settings remain unique to SettingsStore and do not touch config.
         let evBefore = store.exposureEV
         store.exposureEV = evBefore + 0.33
         XCTAssertEqual(store.exposureEV, evBefore + 0.33)
         var restored = AppConfigStore.shared.config
-        restored.showHistogram = original.showHistogram
+        restored.showHistogram = beforeH; restored.showExif = beforeE; restored.showFocusPoint = beforeF
         _ = AppConfigStore.shared.replace(with: restored)
     }
 }

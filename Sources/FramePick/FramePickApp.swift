@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// If a transfer is active, ask before cancelling it. The async preparation
     /// cancels+awaits tasks and flushes XMP, then replies normally (no _exit).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        AppState.shared?.settings.flush()
         guard let state = AppState.shared else { return .terminateNow }
         if terminationInProgress { return .terminateCancel }
         if state.isTransferActive {

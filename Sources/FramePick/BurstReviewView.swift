@@ -3,6 +3,7 @@ import SwiftUI
 /// Preview + explicit confirmation before any burst group flags are changed.
 struct BurstReviewView: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var marks: MarksStore
     let onClose: () -> Void
     @State private var selectedKeep: [String: String] = [:]
     private var coordinator: BurstCoordinator { state.burstCoordinator }
@@ -88,7 +89,7 @@ struct BurstReviewView: View {
                             VStack(spacing: 3) {
                                 BurstReviewThumb(url: url, isSelected: keepPath == url.path)
                                 Text(url.lastPathComponent).font(.system(size: 9)).lineLimit(1).truncationMode(.middle).frame(width: 128)
-                                if let r = state.ratings[url.path], r > 0 { RatingView(rating: r, variant: .compact) }
+                                if let r = marks.ratings[url.path], r > 0 { RatingView(rating: r, variant: .compact) }
                             }
                             .padding(4)
                             .background(RoundedRectangle(cornerRadius: 6).fill(keepPath == url.path ? AppTheme.Colors.raised : Color.clear))

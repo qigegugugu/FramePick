@@ -272,6 +272,7 @@ struct ManagedItem: Identifiable {
 
 struct FileManagerView: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var marks: MarksStore
     let onClose: () -> Void
 
     @State private var workingFolder: URL?
@@ -769,7 +770,7 @@ struct FileManagerView: View {
     private func reload() {
         guard let folder = effectiveFolder else { items = []; selection = []; return }
         isLoading = items.isEmpty
-        let ratings = state.ratings
+        let ratings = marks.ratings
         Task {
             let scan = await Task.detached(priority: .userInitiated) { AppState.scanFolder(folder) }.value
             var newItems: [ManagedItem] = []
