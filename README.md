@@ -35,8 +35,9 @@ FramePick 把这件事做轻：
 ## 版本策略与当前版本
 
 - **GitHub Releases 只保留大版本**：`v1.0.0`（首个公开版，原 v0.40.0 构建）与 `v1.0.1`（已发布，内部构建 65）。中间的 v0.41–v0.42 迭代版本已合并清理，不再单独发布。
-- **当前发布版本：`v1.0.3`，内部 `CFBundleVersion` 67**（2026-12-23；LibRaw GPU 默认、品牌/机型标定、缩放切图/跟焦修复、硬切）。DMG `dist/FramePick-1.0.3-arm64.dmg`，SHA256 `6f111291089ae0d41b76f099e3b2799436d2a1d70f2da2942ec1affbbfba7648`。
-- **上一发布版本：`v1.0.2`，内部 `CFBundleVersion` 66**（P1 泛用性与 P2-1 性能/内存优化，2026-12-23）。DMG SHA256 `7f91da815e8029af016f03cb1a720361367825d480a2705e64a2085a70deb8`。
+- **当前发布准备：`v1.0.4`，内部 `CFBundleVersion` 68**（P2-2 结构/本地化/无障碍/10k；尚未 push/上传）。DMG `dist/FramePick-1.0.4-arm64.dmg`，SHA256 `e95311c07f8a7105e3814b3e4c8de3540a208d7cf816c23fd701520223285fb3`。
+- **上一发布版本：`v1.0.3`，内部 `CFBundleVersion` 67**（LibRaw GPU 默认、品牌/机型标定、缩放切图/跟焦修复、硬切；2026-12-23）。DMG SHA256 `6f111291089ae0d41b76f099e3b2799436d2a1d70f2da2942ec1affbbfba7648`；其 tag 与 GitHub 资产保持不变。
+- **v1.0.2，内部 `CFBundleVersion` 66**（P1 泛用性与 P2-1 性能/内存优化）DMG SHA256 `7f91da815e8029af016f03cb1a720361367825d480a2705e64a2085a70deb8`。
 - **开发记录（2026-12-23）**：见 [开发历史-2026-12-23](docs/开发历史-2026-12-23.md)。
 - **v1.0.1 是已发布完整版**，包含自 v1.0.0 以来的全部改进：DxO PureRAW 原文件/副本交接、默认关闭的可选可信连拍分组（500 张/相似度 0.75）、界面设置持久化与恢复默认、GitHub 更新检查、RAF 高质量优先直出与相邻预取、Bayer 稳定 zoom 直出 full 与空闲 full 预取、放大切图跟随对焦点且不延迟跳动、对比模式按原图比例缩放/鼠标与双指平移修复、EV/对比按钮命中区与边界反馈、自动聚焦新建文件夹、常用快捷键与应用内快捷键说明（⌘/）。
 - 有明确用户价值的一组改动可以发 **1.0.x** 小版本；上传发布时默认在上次外部版本末位 +0.0.1（本次按用户指定为 v1.0.2，不递增外部版本），内部构建号随每次构建递增。
@@ -258,6 +259,14 @@ LICENSES/                第三方许可
 - Apple RAW 失败+CPU失败时状态 `仅嵌入预览 · Apple RAW 不可用/高质量 RAW 不可用`；非 Sony CPU 回退状态 `CPU 回退 · 未校准`（仅纯映射单测，无 GUI 手工）；状态映射纯函数测试通过。
 - 性能：**9 图对比走嵌入 JPEG 预览，不每格 Apple RAW/full**；P2-1 在 6s 截图确认 9 格全部显示（此前“20s 只完成 3 张”是误把 3 条主图/预取 AppleRender 当日志进度）。RSS 峰约 734MB。96MP S1M2 full 9.24s、两窗口 RSS ~838MB 仍是限制；P2 建议：代理图/预取上限/纹理预算/按需 decode/helper 或 vendored（未做）。
 - 详见 `docs/Gate6C-P1泛用性收官-护栏-状态与性能.md`。
+
+## v1.0.4（build 68）发布准备要点
+
+- P2-2：SettingsStore 单源 + 200–300ms debounce；Marks/Settings 观察迁移；AppState 仍保留 facade。
+- 最小本地化（zh-Hans/en 首批菜单/快捷键/关键弹窗/部分状态）与最小无障碍标签；未做全量翻译、VO 真机、键盘焦点/Increase Contrast/Reduce Motion 实机。
+- 10k 合成 JPEG：首屏 1.06→0.93s，峰值 RSS 316,080→304,080KB；胶片条稳定 index ForEach；10k 滚动帧率/目录树/文件管理大列表未测。
+- 已知限制：其他错误未统一、Transfer/XMP/Burst 仍 AppState 转发、folder tree 仍观察 AppState、96MP 慢、Apple RAW 偏暗未逐型号校色、ad-hoc 未公证。
+- 详见 [Release Notes v1.0.4](docs/Release-Notes-v1.0.4.md)。
 
 ## v1.0.3（build 67）发布要点
 
