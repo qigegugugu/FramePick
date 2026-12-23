@@ -21,7 +21,20 @@ final class AppState: ObservableObject {
     static let librawVersion: String = String(cString: cb_libraw_version())
     static weak var shared: AppState?
 
-        enum RawRendererKind { case preview, librawGPU, appleRAW, cpuFallback }
+        /// P2-2a: SettingsStore owns all display settings; AppState keeps API-compatible
+    /// computed facades. Views observing settings should inject SettingsStore directly.
+    let settings = SettingsStore()
+    var showHistogram: Bool { get { settings.showHistogram } set { settings.showHistogram = newValue } }
+    var showExif: Bool { get { settings.showExif } set { settings.showExif = newValue } }
+    var showFocusPoint: Bool { get { settings.showFocusPoint } set { settings.showFocusPoint = newValue } }
+    var showSidebar: Bool { get { settings.showSidebar } set { settings.showSidebar = newValue } }
+    var showFilmstrip: Bool { get { settings.showFilmstrip } set { settings.showFilmstrip = newValue } }
+    var usmEnabled: Bool { get { settings.usmEnabled } set { settings.usmEnabled = newValue } }
+    var focusPeakingMode: Int { get { settings.focusPeakingMode } set { settings.focusPeakingMode = newValue } }
+    var exposureEV: Double { get { settings.exposureEV } set { settings.exposureEV = newValue } }
+    var contrastGrade: Int { get { settings.contrastGrade } set { settings.contrastGrade = newValue } }
+
+    enum RawRendererKind { case preview, librawGPU, appleRAW, cpuFallback }
     @Published private(set) var rendererKind: RawRendererKind = .preview
 @Published var folderURL: URL?
     @Published var files: [URL] = []
@@ -32,7 +45,6 @@ final class AppState: ObservableObject {
     @Published var currentGPUImage: GPURawTexture?
     @Published var currentGPUFitImage: GPURawTexture?
     @Published var histogram: HistogramData?
-    @Published var showHistogram: Bool = true
     /// 0 = all photos; 1...5 = only photos rated at least this many stars.
     @Published var ratingFilter: Int = 0
     @Published var flagFilter: FlagFilter = .all
@@ -47,11 +59,7 @@ final class AppState: ObservableObject {
     private var lastFilmstripIndex: Int?
     @Published var transferNotice: String?
     @Published var transferNoticeIsError = false
-    @Published var exposureEV: Double = 0
-    @Published var contrastGrade: Int = 0
     /// 0 off, 1 high-contrast edges (green E), 2 fine details (red D), 3 both.
-    @Published var focusPeakingMode: Int = 0
-    @Published var usmEnabled: Bool = true
     @Published var highlightClipping: Bool = false
     @Published var shadowClipping: Bool = false
     var clipMode: Int { (highlightClipping ? 1 : 0) | (shadowClipping ? 2 : 0) }
@@ -62,9 +70,7 @@ final class AppState: ObservableObject {
     /// the same photo), so the canvas can crossfade preview→RAW without ghosting steps.
     @Published var selectionID: Int = 0
     @Published var exif: PhotoEXIF?
-    @Published var showExif: Bool = true
     @Published var focusPoint: FocusPoint?
-    @Published var showFocusPoint: Bool = true
     var focusIsApproxGrid: Bool { focusPoint?.isApproximateGrid == true }
     /// Approximate Nikon grids obey the configurable showApproxFocusGrid switch; real
     /// X/Y focus points are never hidden by it.
@@ -93,8 +99,6 @@ final class AppState: ObservableObject {
     @Published var recentFolders: [URL] = []
     @Published var folderRows: [FolderRow] = []
     @Published var treeRoot: URL?
-    @Published var showSidebar: Bool = true
-    @Published var showFilmstrip: Bool = true
 
     let viewer = ViewerController()
     /// Child store: owns ratings/flags/colors/knownSidecars. The computed properties
@@ -188,9 +192,6 @@ final class AppState: ObservableObject {
     init() {
         xmpCoordinator = XMPCoordinator(marksStore: marksStore)
         AppState.shared = self
-        marksStore.objectWillChange.sink { [weak self] _ in
-            self?.objectWillChange.send()
-        }.store(in: &cancellables)
         transferCoordinator.host = self
         transferCoordinator.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()

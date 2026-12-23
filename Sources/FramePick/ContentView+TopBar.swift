@@ -20,19 +20,19 @@ extension ContentView {
     private func topBarContent(compact: Bool) -> some View {
         HStack(spacing: compact ? 6 : 8) {
             Button(action: {
-                withAnimation(.easeOut(duration: 0.15)) { state.showSidebar.toggle() }
+                withAnimation(.easeOut(duration: 0.15)) { settings.showSidebar.toggle() }
             }) {
                 Image(systemName: "sidebar.left")
             }
-            .buttonStyle(FrameButtonStyle(kind: .icon, active: state.showSidebar))
+            .buttonStyle(FrameButtonStyle(kind: .icon, active: settings.showSidebar))
             .help("显示 / 隐藏左侧目录树")
 
             Button(action: {
-                withAnimation(.easeOut(duration: 0.15)) { state.showFilmstrip.toggle() }
+                withAnimation(.easeOut(duration: 0.15)) { settings.showFilmstrip.toggle() }
             }) {
                 Image(systemName: "rectangle.bottomthird.inset.filled")
             }
-            .buttonStyle(FrameButtonStyle(kind: .icon, active: state.showFilmstrip))
+            .buttonStyle(FrameButtonStyle(kind: .icon, active: settings.showFilmstrip))
             .help("显示 / 隐藏底部照片栏（胶片条）")
 
             Button(action: chooseSourceFolder) {

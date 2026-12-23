@@ -74,6 +74,8 @@ struct FramePickApp: App {
             ContentView()
                 .environmentObject(state)
                 .environmentObject(state.viewer)
+                .environmentObject(state.settings)
+                .environmentObject(state.marksStore)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: AppConfigStore.shared.config.windowWidth,

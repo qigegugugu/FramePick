@@ -1447,7 +1447,25 @@ final class FramePickTests: XCTestCase {
         let k2 = RawCacheKey.make(url: u, info: nil, maxPixel: 2048, colorSpace: "sRGB", exposureEV: 0, usmEnabled: true, contrastGrade: 0)
         XCTAssertNotEqual(k1, k2, "size replacement must invalidate cache")
     }
+
+
+    func testSettingsStoreIsSingleSourceAndPersistsToAppConfig() {
+        let original = AppConfigStore.shared.config
+        let store = SettingsStore()
+        let before = store.showHistogram
+        store.showHistogram = !before
+        XCTAssertEqual(AppConfigStore.shared.config.showHistogram, !before)
+        XCTAssertEqual(SettingsStore().showHistogram, !before, "new store reads the persisted value")
+        // Session-only settings remain unique to SettingsStore and do not touch config.
+        let evBefore = store.exposureEV
+        store.exposureEV = evBefore + 0.33
+        XCTAssertEqual(store.exposureEV, evBefore + 0.33)
+        var restored = AppConfigStore.shared.config
+        restored.showHistogram = original.showHistogram
+        _ = AppConfigStore.shared.replace(with: restored)
+    }
 }
+
 
 
 
