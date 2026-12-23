@@ -508,23 +508,11 @@ final class PhotoNSView: NSView {
                 metalLayer.isHidden = false
                 stopTransition()
                 metalPresenter.present(texture: gpu.texture, dest: dest, viewBounds: bounds, scale: scale, layer: metalLayer, clipMode: clipMode, focusMode: focusMode)
-                // Phase 1: fit→zoom→full and preview→Apple/GPU now crossfade over
-                // 160ms instead of hard-cutting. Old texture is strongly held by
-                // transitionOldGPUTexture until the animation completes, so LRU
-                // eviction cannot deallocate it mid-transition.
-                let oldTex = oldGPU ?? previousTexture
-                if let oldTex = oldTex, oldTex !== gpu {
-                    startMetalCrossfade(oldTexture: oldTex, oldImage: nil, dest: dest, bounds: bounds,
-                                        scale: scale, clipMode: clipMode, focusMode: focusMode)
-                } else if let old = old {
-                    startMetalCrossfade(oldTexture: nil, oldImage: old, dest: dest, bounds: bounds,
-                                        scale: scale, clipMode: clipMode, focusMode: focusMode)
-                } else {
-                    metalLayer.opacity = 1
-                    metalLayer.removeAnimation(forKey: "rawMetalCrossfade")
-                    oldMetalLayer.isHidden = true
-                    transitionOldGPUTexture = nil
-                }
+                // User requested hard changes for zoom/full switching: no crossfade.
+                metalLayer.opacity = 1
+                metalLayer.removeAnimation(forKey: "rawMetalCrossfade")
+                oldMetalLayer.isHidden = true
+                transitionOldGPUTexture = nil
                 lastPresentedTexture = gpu
                 lastPresentedDest = dest
                 lastPresentedBounds = bounds
@@ -545,11 +533,8 @@ final class PhotoNSView: NSView {
         imageLayer.frame = dest
         imageLayer.contentsScale = scale
         imageLayer.minificationFilter = r < 1.0 ? .trilinear : .linear
-        if let old = old, old !== display {
-            startCrossfade(from: old, frame: dest, scale: scale, filter: r < 1.0 ? .trilinear : .linear)
-        } else if !keepTransition {
-            stopTransition()
-        }
+        // Hard replacement (user preference): no crossfade for preview→RAW / fit→full.
+        if !keepTransition { stopTransition() }
     }
 
     private func startCrossfade(from old: CGImage, frame: CGRect, scale: CGFloat, filter: CALayerContentsFilter) {
