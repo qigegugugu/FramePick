@@ -1386,11 +1386,11 @@ final class FramePickTests: XCTestCase {
     }
 
 
-    func testAppleRawIsDefaultRendererForSony() {
-        XCTAssertTrue(CameraExposureProfile.usesAppleRAWDefault)
-        // Legacy Sony profile data remains, but it is no longer selected as the default.
+    func testLibRawGPUIsDefaultForSonyAppleIsFallback() {
+        XCTAssertFalse(CameraExposureProfile.usesAppleRAWDefault)
         XCTAssertEqual(CameraExposureProfile.gpuTone(forMake: "SONY", model: "ILCE-7S"), .sony)
         XCTAssertNotNil(CameraExposureProfile.calibrated(forMake: "SONY", model: "ILCE-7S"))
+        XCTAssertNil(CameraExposureProfile.gpuProfile(forMake: "Canon", model: "EOS R"))
     }
 
 
