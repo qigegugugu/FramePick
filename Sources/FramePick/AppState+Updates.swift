@@ -10,7 +10,7 @@ extension AppState {
                 if UpdateChecker.isNewer(latest.version, than: current) {
                     await MainActor.run {
                         let alert = NSAlert()
-                        alert.messageText = "发现 FramePick 新版本 v\(latest.version)"
+                        alert.messageText = L10n.t("发现 FramePick 新版本 v\(latest.version)")
                         alert.informativeText = "当前版本：v\(current)。\n点击“打开下载页面”会在浏览器打开 GitHub Releases；下载 DMG 后把 FramePick.app 拖入「应用程序」替换旧版。\n为了安全，不会自动下载或自动覆盖 app。"
                         alert.addButton(withTitle: "打开下载页面")
                         alert.addButton(withTitle: "稍后")

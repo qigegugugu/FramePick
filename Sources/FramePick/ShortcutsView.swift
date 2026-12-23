@@ -52,12 +52,12 @@ struct ShortcutsView: View {
                     Text("普通按键需要画布获得焦点；打开对话框、文件夹选择器、文件管理输入框或正在输入文字时不生效。").font(.system(size: 11)).foregroundStyle(.white.opacity(0.5))
                     ForEach(groups, id: \.0) { group in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(group.0).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.32))
+                            Text(L10n.t(group.0)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Color(red: 1.0, green: 0.78, blue: 0.32))
                             ForEach(Array(group.1.enumerated()), id: \.offset) { _, row in
                                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                                     Text(row.0).font(.system(size: 12, weight: .medium, design: .monospaced))
                                         .foregroundStyle(.white.opacity(0.9)).frame(width: 170, alignment: .leading)
-                                    Text(row.1).font(.system(size: 12)).foregroundStyle(.white.opacity(0.68))
+                                    Text(L10n.t(row.1)).font(.system(size: 12)).foregroundStyle(.white.opacity(0.68))
                                     Spacer(minLength: 0)
                                 }.padding(.vertical, 3)
                             }

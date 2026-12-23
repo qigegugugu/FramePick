@@ -525,6 +525,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .help("屏幕锐化（USM）开关；只在显示层生效")
+            .accessibilityLabel(L10n.t("USM"))
 
             Button(action: state.cycleFocusPeaking) {
                 Text("峰值")
@@ -533,6 +534,7 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .help("对焦峰值：关 → 高对比边缘（绿 E）→ 细微细节（红 D）→ 两者")
+            .accessibilityLabel(L10n.t("对焦峰值"))
 
             Button(action: { state.highlightClipping.toggle() }) {
                 Text("高光")
@@ -561,6 +563,7 @@ struct ContentView: View {
             .buttonStyle(.plain)
             .foregroundStyle(settings.showExif ? Color.white.opacity(0.72) : Color.white.opacity(0.35))
             .help("显示 / 隐藏 EXIF 信息")
+            .accessibilityLabel(L10n.t("EXIF 信息"))
 
             Button(action: { settings.showHistogram.toggle() }) {
                 Text("直方图")
@@ -569,6 +572,7 @@ struct ContentView: View {
             .buttonStyle(.plain)
             .foregroundStyle(settings.showHistogram ? Color.white.opacity(0.72) : Color.white.opacity(0.35))
             .help("显示 / 隐藏 RGB 直方图。数据来源：\(state.isRawApplied ? "RAW 分析视图" : "相机 JPEG / 预览")；sRGB 8-bit 显示统计，不管理 ICC/广色域或 HDR")
+            .accessibilityLabel(L10n.t("RGB 直方图"))
 
             Button(action: { showColorInfo.toggle() }) {
                 Image(systemName: "info.circle")

@@ -1538,7 +1538,7 @@ final class AppState: ObservableObject {
         histogram = nil
         imagePixelSize = .zero
         statusText = ""
-        message = "解码失败：\(url.lastPathComponent)"
+        message = L10n.t("解码失败：\(url.lastPathComponent)")
     }
 
     /// Warm the unified buffer cache for upcoming ARW files. Reading a 68–100MB ARW

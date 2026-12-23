@@ -29,3 +29,12 @@
 - 未做键盘焦点顺序测试、Increase Contrast/Reduce Motion 验证；
 - 无 VoiceOver 真机；仅代码标签存在，未做 VoiceOver 标签抽查（无真机朗读）。
 - **因此 P2-2b Commit2 只算部分完成；P2-2 收口未达成。**
+
+## 收口补充（同分支，单独 commit）
+
+- 快捷键说明正文全部经 `L10n.t` 映射（新增 30+ 英文字典条目；未命中仍中文原文）。
+- 关键弹窗标题/部分主按钮接入 L10n：Burst 打组确认、恢复默认界面与设置、退出传输/收尾、移动确认、更新提示、解码失败主文案；ShortcutsView 标题/关闭此前已接。
+- 底部新增/补充 accessibilityLabel：USM、对焦峰值、EXIF、直方图（此前已有缩放按键/缩略图/目录行/TopBar）。
+- 新增本地化单测断言：快捷键行、恢复默认界面弹窗英文；未翻译回退中文。
+- 最终验证：`swift test` 60 tests / 8 skipped / 0 failures；`check_libraw_locks` PASS；build/scan pass；UI regression **14 PASS / 4 skip**（`/tmp/framepick-ui-p22b3`）。
+- 仍**不宣称完整无障碍**：上一/下一张、对比按钮、EV/对比、高光/暗部、对焦点、传输控件尚未全部加 label/value；弹窗按钮只部分翻译；错误文案尚未统一改为“文件名/原因/下一步 + 隐私裁剪”；键盘焦点/Increase Contrast/Reduce Motion 未实机检查，VoiceOver 真机未做。未翻译长尾保留中文原文。Release Notes 需写清。

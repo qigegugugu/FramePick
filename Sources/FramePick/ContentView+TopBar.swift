@@ -223,7 +223,7 @@ extension ContentView {
         if request.move {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "移动 \(request.urls.count) 项？"
+            alert.messageText = L10n.t("移动 \(request.urls.count) 项？")
             alert.informativeText = "会将 \(request.label) 及同名 XMP 评分文件移动到“\(folder.path)”。原位置将不再保留。"
             alert.addButton(withTitle: "移动")
             alert.addButton(withTitle: "取消")

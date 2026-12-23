@@ -56,7 +56,7 @@ extension AppState {
     /// XMP marks, caches, or user files.
     func resetInterfaceAndSettingsToDefaults() {
         let alert = NSAlert()
-        alert.messageText = "恢复默认界面与设置？"
+        alert.messageText = L10n.t("恢复默认界面与设置？")
         alert.informativeText = "将重置面板显示（侧栏/胶片条/直方图/EXIF/焦点/USM/峰值）、窗口尺寸、默认筛选、缓存模式、连拍分组开关与更新检查设置。\n不会删除照片、XMP 评分/旗标/颜色或缓存文件。"
         alert.addButton(withTitle: "恢复默认")
         alert.addButton(withTitle: "取消")

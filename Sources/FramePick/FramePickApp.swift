@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if state.isTransferActive {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "正在复制/移动照片，仍要退出？"
+            alert.messageText = L10n.t("正在复制/移动照片，仍要退出？")
             alert.informativeText = "退出会取消传输；当前项目会在取消点完成，已经复制/移动的项目保留，可用撤销记录恢复（本次会话内）。"
             alert.addButton(withTitle: "取消传输并退出")
             alert.addButton(withTitle: "继续等待")
@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if let message = state.quitFlushFailureMessage {
                 let alert = NSAlert()
                 alert.alertStyle = .warning
-                alert.messageText = "退出前收尾未完成"
+                alert.messageText = L10n.t("退出前收尾未完成")
                 alert.informativeText = message + "\n默认返回应用稍后重试；也可以仍然退出。"
                 alert.addButton(withTitle: "返回应用")
                 alert.addButton(withTitle: "仍然退出")

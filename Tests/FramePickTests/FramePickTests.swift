@@ -1477,6 +1477,8 @@ final class FramePickTests: XCTestCase {
         XCTAssertEqual(L10n.t("上一张", language: .zhHans), "上一张")
         XCTAssertEqual(L10n.t("打开文件夹…", language: .en), "Open Folder…")
         XCTAssertEqual(L10n.t("未翻译长尾文案", language: .en), "未翻译长尾文案", "long-tail stays Chinese")
+        XCTAssertEqual(L10n.t("上一张 / 下一张", language: .en), "Previous / Next photo")
+        XCTAssertEqual(L10n.t("恢复默认界面与设置？", language: .en), "Restore default interface and settings?")
     }
 }
 

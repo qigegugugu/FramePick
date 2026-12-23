@@ -71,7 +71,7 @@ struct BurstReviewView: View {
                 Button("保留所选，其余标为拒绝") {
                     guard let keepPath = keepPath, let keep = group.urls.first(where: { $0.path == keepPath }) else { return }
                     let alert = NSAlert()
-                    alert.messageText = "确认连拍打组标记？"
+                    alert.messageText = L10n.t("确认连拍打组标记？")
                     alert.informativeText = "将保留 \(keep.lastPathComponent) 为 Pick；本组其余 \(group.count - 1) 张标为 Reject。\n只写 XMP 旗标，不删除文件，也不改星级/颜色；可在审阅窗口撤销本次打组。"
                     alert.addButton(withTitle: "标为拒绝")
                     alert.addButton(withTitle: "取消")
