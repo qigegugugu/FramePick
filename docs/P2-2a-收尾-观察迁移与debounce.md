@@ -37,7 +37,8 @@ build_app / build_internal_test_app → pass
 Release hook scan → 0
 ```
 
-- UI regression：2T 盘本轮不挂载，只 1 PASS (`p1-compare-rating-states`) + 17 skip；**未跑 14 PASS/4 skip，不宣称通过**。compare 卡片 rating 读取路径通过；filmstrip 打星/底栏/文件管理/Burst 打星刷新仅有代码路径，缺合成 fixture 手工截图，发布前必须补。
+- UI regression（2T 盘重新挂载后复跑）：`ui_rc=0`，**14 PASS / 4 skip**；4 skip 是旧 `/tmp/yuze_fm`、`yuze_marks`、`yuze_fast6` synthetic fixture 缺失（filemanager/folderpicker/xmpsync/compare6）。所有可用的 topbar/compare/rating/focus/cards/toast/fit 场景通过；未改 UI/基线。日志 `/tmp/framepick-ui-p22a3.log`。
+- 仍未手工逐项验证 filmstrip 打星后的完整刷新截图（只有代码路径 + compare-rating PASS）；不宣称全手工验证。
 - 未做本地化/无障碍/10k（按要求留后）。
 
 ## 未完成/风险
